@@ -2,8 +2,20 @@ import React, { useEffect } from 'react';
 import { X, Sigma } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import 'katex/dist/katex.min.css';
-import { BlockMath } from 'react-katex';
+import katex from 'katex';
 import type { MathAccent, MathCardSpec } from '../types/experiments';
+
+const KaTeXBlock: React.FC<{ math: string }> = ({ math }) => {
+  const containerRef = React.useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!containerRef.current) return;
+    katex.render(math, containerRef.current, {
+      displayMode: true,
+      throwOnError: false,
+    });
+  }, [math]);
+  return <div ref={containerRef} />;
+};
 
 interface MathRevealProps {
   isOpen: boolean;
@@ -115,7 +127,7 @@ const MathReveal: React.FC<MathRevealProps> = ({ isOpen, onClose, title, subtitl
                   <p className="text-xs leading-relaxed text-neutral-300">{card.summary}</p>
 
                   <div className="rounded-xl bg-neutral-950/90 border border-white/10 px-3 py-2.5 overflow-x-auto text-center text-white text-sm">
-                    <BlockMath math={card.latex} />
+                    <KaTeXBlock math={card.latex} />
                   </div>
 
                   {card.liveRows.length > 0 && (
