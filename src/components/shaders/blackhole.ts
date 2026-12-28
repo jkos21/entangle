@@ -24,7 +24,7 @@ uniform float u_diskBrightness;
 uniform float u_diskTemp;
 uniform float u_jetIntensity;
 uniform float u_jetSpread;
-uniform float u_pulsarSpeed;
+uniform float u_pulsarPhase;
 uniform int u_objectType;
 uniform int u_bgMode;
 uniform int u_qualityTier;
@@ -305,7 +305,7 @@ void main() {
   bool hasDisk = u_diskBrightness > 0.001;
   bool hasJets = u_jetIntensity > 0.001;
   float rHorizon = max(0.51, u_rHorizon);
-  float rNeutronStar = 1.45 * rs;
+  float rNeutronStar = 2.40 * rs;
   float rSurface = isNeutronStar ? rNeutronStar : rHorizon;
   float innerDiskRadius = isNeutronStar
     ? rNeutronStar * 1.28
@@ -316,7 +316,7 @@ void main() {
 
   vec3 spinAxis = vec3(0.0, 1.0, 0.0);
   float pulsarTilt = 0.45; // ~26 deg magnetic obliquity
-  float pulsarRotAngle = u_time * u_pulsarSpeed * TWO_PI;
+  float pulsarRotAngle = u_pulsarPhase;
   vec3 magAxis = normalize(vec3(
     sin(pulsarTilt) * cos(pulsarRotAngle),
     cos(pulsarTilt),

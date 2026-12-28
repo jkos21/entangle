@@ -13,7 +13,27 @@ import {
 import MathReveal from './MathReveal';
 import GeodesicOverlay from './GeodesicOverlay';
 import { fragmentShaderSource, vertexShaderSource } from './shaders/blackhole';
-import { ensureWasm, getEquatorialRays, getKerrTelemetry } from '../physics/wasmEngine';
+import {
+  NEUTRON_STAR_RADIUS_RS,
+  ensureWasm,
+  getEquatorialRays,
+  getKerrTelemetry,
+} from '../physics/wasmEngine';
+import {
+  DEFAULT_SIM_MS_PER_SEC,
+  MIN_SIM_MS_PER_SEC,
+  PULSAR_DEFAULT_FREQ_HZ,
+  PULSAR_DEFAULT_MASS,
+  PULSAR_MAX_FREQ_HZ,
+  PULSAR_MAX_MASS,
+  PULSAR_MIN_FREQ_HZ,
+  PULSAR_MIN_MASS,
+  SIM_MS_STEP,
+  computeBeloborodovVisibleFraction,
+  computePulsarKerrSpin,
+  computePulsarSlowMoState,
+  getMaxObservableSimMsPerSec,
+} from '../physics/pulsarTiming';
 import type { MathCardSpec } from '../types/experiments';
 
 interface GravitationalLensingProps {
@@ -42,7 +62,8 @@ interface PresetConfig {
   showJets: boolean;
   jetIntensity: number;
   jetSpread: number;
-  pulsarSpeed: number;
+  pulsarFreqHz?: number;
+  pulsarSimMsPerSec?: number;
   bgMode: number;
   camera: CameraState;
 }
@@ -71,7 +92,6 @@ const PRESETS: PresetConfig[] = [
     showJets: false,
     jetIntensity: 0.75,
     jetSpread: 0.14,
-    pulsarSpeed: 1.15,
     bgMode: 2,
     camera: { pitch: 0.14, yaw: 0.25, distance: 13.5 },
   },
@@ -88,7 +108,6 @@ const PRESETS: PresetConfig[] = [
     showJets: false,
     jetIntensity: 0.0,
     jetSpread: 0.15,
-    pulsarSpeed: 1.0,
     bgMode: 1,
     camera: { pitch: 0.02, yaw: 0.0, distance: 11.5 },
   },
@@ -105,26 +124,26 @@ const PRESETS: PresetConfig[] = [
     showJets: true,
     jetIntensity: 0.95,
     jetSpread: 0.13,
-    pulsarSpeed: 1.15,
     bgMode: 3,
     camera: { pitch: 0.34, yaw: -0.32, distance: 17.5 },
   },
   {
     id: 'pulsar',
-    label: 'Pulsar',
+    label: 'Millisecond Pulsar',
     shortLabel: 'Pulsar',
     objectType: 1,
-    mass: 14,
-    spin: 0.65,
+    mass: PULSAR_DEFAULT_MASS,
+    spin: computePulsarKerrSpin(PULSAR_DEFAULT_MASS, PULSAR_DEFAULT_FREQ_HZ),
     diskBrightness: 0.55,
     diskTemp: 8200,
     showDisk: false,
     showJets: true,
     jetIntensity: 1.0,
     jetSpread: 0.17,
-    pulsarSpeed: 0.75,
+    pulsarFreqHz: PULSAR_DEFAULT_FREQ_HZ,
+    pulsarSimMsPerSec: DEFAULT_SIM_MS_PER_SEC,
     bgMode: 0,
-    camera: { pitch: 0.26, yaw: 0.22, distance: 10.8 },
+    camera: { pitch: 0.24, yaw: 0.22, distance: 12.2 },
   },
 ];
 
@@ -168,8 +187,21 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
 
   const [activePresetId, setActivePresetId] = useState<string | null>(initialConfig.id);
   const [objectType, setObjectType] = useState<CompactObjectType>(initialConfig.objectType);
-  const [mass, setMass] = useState<number>(initialConfig.mass);
-  const [spin, setSpin] = useState<number>(initialConfig.spin);
+  const [bhMass, setBhMass] = useState<number>(
+    initialConfig.objectType === 0 ? initialConfig.mass : DEFAULT_PRESET.mass,
+  );
+  const [bhSpin, setBhSpin] = useState<number>(
+    initialConfig.objectType === 0 ? initialConfig.spin : DEFAULT_PRESET.spin,
+  );
+  const [pulsarMass, setPulsarMass] = useState<number>(
+    initialConfig.objectType === 1 ? initialConfig.mass : PULSAR_DEFAULT_MASS,
+  );
+  const [pulsarFreqHz, setPulsarFreqHz] = useState<number>(
+    initialConfig.pulsarFreqHz ?? PULSAR_DEFAULT_FREQ_HZ,
+  );
+  const [pulsarSimMsPerSec, setPulsarSimMsPerSec] = useState<number>(
+    initialConfig.pulsarSimMsPerSec ?? DEFAULT_SIM_MS_PER_SEC,
+  );
   const [diskBrightness, setDiskBrightness] = useState<number>(
     initialConfig.showDisk
       ? Math.max(initialConfig.diskBrightness, 0.85)
@@ -200,10 +232,16 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
   const lastHudPushRef = useRef<number>(0);
   const wheelSyncTimerRef = useRef<number | null>(null);
   const simTimeRef = useRef<number>(0);
+  const pulsarPhaseRef = useRef<number>(0);
   const isPlayingRef = useRef<boolean>(isPlaying);
   const dirtyRef = useRef<boolean>(true);
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchDistRef = useRef<number | null>(null);
+
+  const initialSlowMo = computePulsarSlowMoState(
+    initialConfig.pulsarFreqHz ?? PULSAR_DEFAULT_FREQ_HZ,
+    initialConfig.pulsarSimMsPerSec ?? DEFAULT_SIM_MS_PER_SEC,
+  );
 
   const renderParamsRef = useRef({
     objectType: initialConfig.objectType,
@@ -215,13 +253,26 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
     showJets: initialConfig.showJets,
     jetIntensity: initialConfig.jetIntensity,
     jetSpread: initialConfig.jetSpread,
-    pulsarSpeed: initialConfig.pulsarSpeed,
+    pulsarVisualRevPerSec: initialSlowMo.visualRevPerSec,
     bgMode: initialConfig.bgMode,
     rHorizon: 0.67,
     rIsco: 1.01,
   });
 
   const isNeutronStar = objectType === 1;
+  const effectiveMass = isNeutronStar ? pulsarMass : bhMass;
+  const effectiveSpin = useMemo(
+    () => (isNeutronStar ? computePulsarKerrSpin(pulsarMass, pulsarFreqHz) : bhSpin),
+    [isNeutronStar, pulsarMass, pulsarFreqHz, bhSpin],
+  );
+  const slowMo = useMemo(
+    () => computePulsarSlowMoState(pulsarFreqHz, pulsarSimMsPerSec),
+    [pulsarFreqHz, pulsarSimMsPerSec],
+  );
+  const visibleSurfacePct = useMemo(
+    () => computeBeloborodovVisibleFraction(NEUTRON_STAR_RADIUS_RS) * 100,
+    [],
+  );
 
   // Initialize Rust/WASM kernel once
   useEffect(() => {
@@ -241,14 +292,14 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
   // Exact Rust/WASM telemetry bundle for HUD, shader uniforms, overlay, and MathReveal
   const telemetry = useMemo(() => {
     void wasmReady;
-    return getKerrTelemetry(mass, spin, inclinationDeg, isNeutronStar);
-  }, [wasmReady, mass, spin, inclinationDeg, isNeutronStar]);
+    return getKerrTelemetry(effectiveMass, effectiveSpin, inclinationDeg, isNeutronStar);
+  }, [wasmReady, effectiveMass, effectiveSpin, inclinationDeg, isNeutronStar]);
 
   // Equatorial RK4 ray bundle computed only when the overlay is open (or spin/mode changes)
   const equatorialRays = useMemo(() => {
     if (!showPaths || !wasmReady) return [];
-    return getEquatorialRays(spin, isNeutronStar, 20, 480);
-  }, [showPaths, wasmReady, spin, isNeutronStar]);
+    return getEquatorialRays(effectiveSpin, isNeutronStar, 20, 480);
+  }, [showPaths, wasmReady, effectiveSpin, isNeutronStar]);
 
   // Keep live shader ref synchronized with React controls & exact WASM radii
   useEffect(() => {
@@ -260,15 +311,15 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
     const activePreset = PRESETS.find((p) => p.id === activePresetId);
     renderParamsRef.current = {
       objectType,
-      mass,
-      spin,
+      mass: effectiveMass,
+      spin: effectiveSpin,
       diskBrightness,
       diskTemp: isNeutronStar ? 8200 : (activePreset?.diskTemp ?? 6400),
       showDisk,
       showJets,
       jetIntensity: isNeutronStar ? 1.0 : (activePreset?.jetIntensity ?? 0.85),
       jetSpread: isNeutronStar ? 0.17 : (activePreset?.jetSpread ?? 0.14),
-      pulsarSpeed: isNeutronStar ? 0.75 : 1.0,
+      pulsarVisualRevPerSec: slowMo.visualRevPerSec,
       bgMode,
       rHorizon: telemetry.rHorizonRs,
       rIsco: telemetry.rIscoProRs,
@@ -277,13 +328,14 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
   }, [
     activePresetId,
     objectType,
-    mass,
-    spin,
+    effectiveMass,
+    effectiveSpin,
     diskBrightness,
     showDisk,
     showJets,
     bgMode,
     isNeutronStar,
+    slowMo.visualRevPerSec,
     telemetry.rHorizonRs,
     telemetry.rIscoProRs,
   ]);
@@ -301,8 +353,14 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
     const preset = resolvePreset(presetId);
     setActivePresetId(preset.id);
     setObjectType(preset.objectType);
-    setMass(preset.mass);
-    setSpin(preset.spin);
+    if (preset.objectType === 1) {
+      setPulsarMass(preset.mass);
+      setPulsarFreqHz(preset.pulsarFreqHz ?? PULSAR_DEFAULT_FREQ_HZ);
+      setPulsarSimMsPerSec(preset.pulsarSimMsPerSec ?? DEFAULT_SIM_MS_PER_SEC);
+    } else {
+      setBhMass(preset.mass);
+      setBhSpin(preset.spin);
+    }
     setDiskBrightness(
       preset.showDisk ? preset.diskBrightness : Math.max(preset.diskBrightness, 0.95),
     );
@@ -313,6 +371,25 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
     dirtyRef.current = true;
     setInclinationDeg(inclinationDegFromPitch(preset.camera.pitch));
     setCameraDistance(preset.camera.distance);
+  }, []);
+
+  const switchObjectType = useCallback(
+    (nextType: CompactObjectType) => {
+      setObjectType(nextType);
+      setActivePresetId(null);
+      if (nextType === 1 && !showJets && !showDisk) {
+        setShowJets(true);
+      }
+    },
+    [showJets, showDisk],
+  );
+
+  const handlePulsarFreqChange = useCallback((nextFreq: number) => {
+    const clampedFreq = Math.max(PULSAR_MIN_FREQ_HZ, Math.min(PULSAR_MAX_FREQ_HZ, nextFreq));
+    const nextMax = getMaxObservableSimMsPerSec(clampedFreq);
+    setPulsarFreqHz(clampedFreq);
+    setPulsarSimMsPerSec((prev) => Math.min(prev, nextMax));
+    setActivePresetId(null);
   }, []);
 
   // Sync if parent updates initialPreset while mounted
@@ -457,7 +534,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
       diskTemp: gl.getUniformLocation(program, 'u_diskTemp'),
       jetIntensity: gl.getUniformLocation(program, 'u_jetIntensity'),
       jetSpread: gl.getUniformLocation(program, 'u_jetSpread'),
-      pulsarSpeed: gl.getUniformLocation(program, 'u_pulsarSpeed'),
+      pulsarPhase: gl.getUniformLocation(program, 'u_pulsarPhase'),
       objectType: gl.getUniformLocation(program, 'u_objectType'),
       bgMode: gl.getUniformLocation(program, 'u_bgMode'),
       qualityTier: gl.getUniformLocation(program, 'u_qualityTier'),
@@ -544,8 +621,13 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
         return;
       }
 
+      const p = renderParamsRef.current;
+
       if (playing) {
         simTimeRef.current += dt;
+        pulsarPhaseRef.current =
+          (pulsarPhaseRef.current + dt * p.pulsarVisualRevPerSec * Math.PI * 2) %
+          (Math.PI * 2);
         // Dynamic frame-time scaling with hysteresis keeps mobile frame pacing smooth.
         if (rawDtMs > 0 && rawDtMs < 100) {
           const minScale = mobileTier ? 0.65 : 0.75;
@@ -584,8 +666,10 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
       const camY = cam.distance * sp;
       const camZ = cam.distance * cp * cy;
 
-      const p = renderParamsRef.current;
-      const massScale = 0.92 + 0.16 * (Math.max(0, Math.log10(Math.max(10, p.mass)) - 1) / 2);
+      const massScale =
+        p.objectType === 1
+          ? 0.94 + 0.14 * ((p.mass - PULSAR_MIN_MASS) / (PULSAR_MAX_MASS - PULSAR_MIN_MASS))
+          : 0.92 + 0.16 * (Math.max(0, Math.log10(Math.max(10, p.mass)) - 1) / 2);
 
       gl.uniform2f(uniforms.resolution, canvas.width, canvas.height);
       gl.uniform1f(uniforms.time, simTimeRef.current);
@@ -597,7 +681,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
       gl.uniform1f(uniforms.diskTemp, p.diskTemp);
       gl.uniform1f(uniforms.jetIntensity, p.showJets ? p.jetIntensity : 0.0);
       gl.uniform1f(uniforms.jetSpread, p.jetSpread);
-      gl.uniform1f(uniforms.pulsarSpeed, p.pulsarSpeed);
+      gl.uniform1f(uniforms.pulsarPhase, pulsarPhaseRef.current);
       gl.uniform1i(uniforms.objectType, p.objectType);
       gl.uniform1i(uniforms.bgMode, p.bgMode);
       gl.uniform1i(uniforms.qualityTier, mobileTier ? 0 : 1);
@@ -686,24 +770,28 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
       ? {
           id: 'ns-redshift',
           accent: 'purple',
-          title: 'Neutron Star Surface Redshift',
+          title: 'Neutron Star Redshift & Light-Bending',
           summary:
-            'A magnetized millisecond pulsar packs stellar mass inside R_NS ≈ 1.45 rₛ, severely redshifting thermal crust photons escaping its gravitational well.',
-          latex: String.raw`z_g = \left(1 - \frac{r_s}{R_{\text{NS}}}\right)^{-1/2} - 1 = ${telemetry.nsSurfaceRedshift.toFixed(3)}`,
+            'A magnetized millisecond pulsar packs a TOV-bounded stellar mass inside R_NS = 2.40 rₛ, bending light over the limb so both magnetic poles stay visible at once.',
+          latex: String.raw`\begin{aligned}z_g &= \left(1 - \frac{r_s}{R_{\text{NS}}}\right)^{-1/2} - 1 = ${telemetry.nsSurfaceRedshift.toFixed(3)} \\ f_{\text{vis}} &= \frac{1}{2(1 - r_s/R_{\text{NS}})} = ${visibleSurfacePct.toFixed(1)}\%\end{aligned}`,
           liveRows: [
-            { label: 'Schwarzschild radius rₛ', value: `${telemetry.rsKm.toFixed(1)} km` },
-            { label: 'Crust radius R_NS', value: '1.45 rₛ' },
+            { label: 'Schwarzschild radius rₛ', value: `${telemetry.rsKm.toFixed(2)} km` },
             {
-              label: 'Gravitational lapse g_surf',
-              value: Math.sqrt(Math.max(0.01, 1 - 1 / 1.45)).toFixed(3),
+              label: 'Crust radius R_NS (2.40 rₛ)',
+              value: `${(telemetry.rsKm * NEUTRON_STAR_RADIUS_RS).toFixed(1)} km`,
             },
             {
               label: 'Surface redshift z_g',
               value: telemetry.nsSurfaceRedshift.toFixed(3),
               highlight: true,
             },
+            {
+              label: 'Lensed visible surface',
+              value: `${visibleSurfacePct.toFixed(1)}% (vs. 50% flat)`,
+              highlight: true,
+            },
           ],
-          note: 'Tilted dipole hotspots sweep purple-blue lighthouse beams across the sky at the pulsar rotation frequency.',
+          note: 'This Beloborodov light-bending effect is how NASA’s NICER X-ray telescope measures real neutron-star radii.',
           actions: [
             { label: 'Compare Black Hole', onApply: () => applyPreset('eht') },
             { label: 'Quasar Jets', onApply: () => applyPreset('quasar') },
@@ -726,19 +814,19 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
             },
             { label: 'Retrograde r_ISCO⁻', value: `${telemetry.rIscoRetroRs.toFixed(3)} rₛ` },
           ],
-          note: `At a* = ${spin.toFixed(2)}, the disk inner edge moves from 3.00 rₛ (Schwarzschild) down to ${telemetry.rIscoProRs.toFixed(2)} rₛ.`,
+          note: `At a* = ${effectiveSpin.toFixed(2)}, the disk inner edge moves from 3.00 rₛ (Schwarzschild) down to ${telemetry.rIscoProRs.toFixed(2)} rₛ.`,
           actions: [
             {
               label: 'Set Max Spin',
               onApply: () => {
-                setSpin(0.99);
+                setBhSpin(0.99);
                 setActivePresetId(null);
               },
             },
             {
               label: 'Schwarzschild (a*=0)',
               onApply: () => {
-                setSpin(0.0);
+                setBhSpin(0.0);
                 setActivePresetId(null);
               },
             },
@@ -746,36 +834,81 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
           ],
         };
 
-    const photonCard: MathCardSpec = {
-      id: 'photon-sphere',
-      accent: 'amber',
-      title: 'Photon Sphere & Critical Shadow',
-      summary:
-        'Unstable circular null orbits trap light near r_ph±, splitting the Kerr shadow edge into asymmetric prograde (b_crit⁺) and retrograde (b_crit⁻) impact parameters.',
-      latex: String.raw`r_{\text{ph}}^{\pm} = r_s\!\left[1 + \cos\!\left(\tfrac{2}{3}\arccos(\mp a_*)\right)\right]`,
-      liveRows: [
-        { label: 'Prograde r_ph⁺', value: `${telemetry.rPhProRs.toFixed(3)} rₛ` },
-        { label: 'Retrograde r_ph⁻', value: `${telemetry.rPhRetroRs.toFixed(3)} rₛ` },
-        {
-          label: 'Critical b_crit⁺',
-          value: `${telemetry.bCritProRs.toFixed(3)} rₛ`,
-          highlight: true,
-        },
-        { label: 'Critical b_crit⁻', value: `${telemetry.bCritRetroRs.toFixed(3)} rₛ` },
-        {
-          label: 'Shadow asymmetry Δb',
-          value: `${(telemetry.bCritRetroRs - telemetry.bCritProRs).toFixed(3)} rₛ`,
-        },
-      ],
-      note: 'Enable Photon Paths to inspect the exact Boyer–Lindquist RK4 equatorial ray bundle and watch the prograde ring hug the horizon.',
-      actions: [
-        {
-          label: showPaths ? 'Hide Photon Paths' : 'Show Photon Paths',
-          onApply: () => setShowPaths((v) => !v),
-        },
-        { label: 'Einstein Ring', onApply: () => applyPreset('einstein-ring') },
-      ],
-    };
+    const middleCard: MathCardSpec = isNeutronStar
+      ? {
+          id: 'msp-slowmo',
+          accent: 'amber',
+          title: 'Millisecond Spin & Relativistic Time Slowdown',
+          summary:
+            'Real millisecond pulsars spin at 100–716 Hz (several revolutions per 60 FPS frame). Playback is deliberately slowed and capped below 2.20 pulses/s so every sweep stays observable and flash-safe.',
+          latex: String.raw`\begin{aligned}S &= \frac{1000\,\text{ms}}{\tau_{\text{sim}}} = ${slowMo.slowMoFactor.toLocaleString()}\times \\ f_{\text{pulse,vis}} &= \frac{2 f_{\text{spin}}}{S} = ${slowMo.visualPulsesPerSec.toFixed(2)}\,\text{Hz} \le 2.20\,\text{Hz}\end{aligned}`,
+          liveRows: [
+            { label: 'Real spin frequency f_spin', value: `${slowMo.freqHz} Hz` },
+            { label: 'Rotation period P = 1/f', value: `${slowMo.periodMs.toFixed(2)} ms` },
+            { label: 'Induced Kerr spin a*', value: effectiveSpin.toFixed(3) },
+            {
+              label: 'Slow-motion factor S',
+              value: `${slowMo.slowMoFactor.toLocaleString()}× slower`,
+              highlight: true,
+            },
+            {
+              label: 'On-screen pulse cadence',
+              value: `${slowMo.visualPulsesPerSec.toFixed(2)} pulses/s`,
+            },
+          ],
+          note: `At 1× real time, a ${slowMo.freqHz} Hz pulsar completes ${(slowMo.freqHz / 60).toFixed(1)} full rotations every 60 Hz frame and blurs into a steady cone.`,
+          actions: [
+            {
+              label: 'Fastest MSP (716 Hz)',
+              onApply: () => handlePulsarFreqChange(716),
+            },
+            {
+              label: 'Canonical 300 Hz (500×)',
+              onApply: () => {
+                setPulsarFreqHz(300);
+                setPulsarSimMsPerSec(2.0);
+                setActivePresetId('pulsar');
+              },
+            },
+            {
+              label: 'Ultra Slow-Mo (2,000×)',
+              onApply: () => {
+                setPulsarSimMsPerSec(0.5);
+                setActivePresetId(null);
+              },
+            },
+          ],
+        }
+      : {
+          id: 'photon-sphere',
+          accent: 'amber',
+          title: 'Photon Sphere & Critical Shadow',
+          summary:
+            'Unstable circular null orbits trap light near r_ph±, splitting the Kerr shadow edge into asymmetric prograde (b_crit⁺) and retrograde (b_crit⁻) impact parameters.',
+          latex: String.raw`r_{\text{ph}}^{\pm} = r_s\!\left[1 + \cos\!\left(\tfrac{2}{3}\arccos(\mp a_*)\right)\right]`,
+          liveRows: [
+            { label: 'Prograde r_ph⁺', value: `${telemetry.rPhProRs.toFixed(3)} rₛ` },
+            { label: 'Retrograde r_ph⁻', value: `${telemetry.rPhRetroRs.toFixed(3)} rₛ` },
+            {
+              label: 'Critical b_crit⁺',
+              value: `${telemetry.bCritProRs.toFixed(3)} rₛ`,
+              highlight: true,
+            },
+            { label: 'Critical b_crit⁻', value: `${telemetry.bCritRetroRs.toFixed(3)} rₛ` },
+            {
+              label: 'Shadow asymmetry Δb',
+              value: `${(telemetry.bCritRetroRs - telemetry.bCritProRs).toFixed(3)} rₛ`,
+            },
+          ],
+          note: 'Enable Photon Paths to inspect the exact Boyer–Lindquist RK4 equatorial ray bundle and watch the prograde ring hug the horizon.',
+          actions: [
+            {
+              label: showPaths ? 'Hide Photon Paths' : 'Show Photon Paths',
+              onApply: () => setShowPaths((v) => !v),
+            },
+            { label: 'Einstein Ring', onApply: () => applyPreset('einstein-ring') },
+          ],
+        };
 
     const dopplerCard: MathCardSpec = {
       id: 'doppler-beaming',
@@ -805,8 +938,19 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
       ],
     };
 
-    return [primaryCard, photonCard, dopplerCard];
-  }, [applyPreset, inclinationDeg, isNeutronStar, setCameraPitchDeg, showPaths, spin, telemetry]);
+    return [primaryCard, middleCard, dopplerCard];
+  }, [
+    applyPreset,
+    effectiveSpin,
+    handlePulsarFreqChange,
+    inclinationDeg,
+    isNeutronStar,
+    setCameraPitchDeg,
+    showPaths,
+    slowMo,
+    telemetry,
+    visibleSurfacePct,
+  ]);
 
   return (
     <div className="relative flex w-full h-full overflow-hidden bg-black">
@@ -826,28 +970,52 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
             </button>
 
             <h1 className="hidden md:inline text-sm font-bold tracking-tight text-white whitespace-nowrap">
-              {isNeutronStar ? 'Pulsar Lab' : 'Kerr Lab'}
+              {isNeutronStar ? 'Millisecond Pulsar Lab' : 'Kerr Lab'}
             </h1>
 
             <div className="hidden min-[360px]:flex items-center gap-1.5 px-2.5 min-h-9 rounded-xl bg-black/50 border border-white/10 text-[10px] sm:text-[11px] font-mono text-neutral-200 tabular-nums overflow-hidden whitespace-nowrap">
-              <span>
-                <span className="text-neutral-400">a*</span> {spin.toFixed(2)}
-              </span>
-              <span className="text-white/20">·</span>
-              <span>
-                <span className="text-neutral-400">i</span> {inclinationDeg.toFixed(0)}°
-              </span>
-              <span className="hidden sm:inline text-white/20">·</span>
-              <span className="hidden sm:inline">
-                <span className="text-neutral-400">
-                  {isNeutronStar ? 'R_NS' : 'ISCO'}
-                </span>{' '}
-                {isNeutronStar ? '1.45' : telemetry.rIscoProRs.toFixed(2)}rₛ
-              </span>
-              <span className="hidden lg:inline text-white/20">·</span>
-              <span className="hidden lg:inline">
-                <span className="text-neutral-400">g⁴</span> {telemetry.beamingBoostG4.toFixed(2)}×
-              </span>
+              {isNeutronStar ? (
+                <>
+                  <span>
+                    <span className="text-neutral-400"></span>
+                    {slowMo.freqHz}Hz
+                  </span>
+                  <span className="text-white/20">·</span>
+                  <span className="text-purple-300 font-semibold">
+                    {slowMo.slowMoFactor.toLocaleString()}× Slow
+                  </span>
+                  <span className="hidden sm:inline text-white/20">·</span>
+                  <span className="hidden sm:inline">
+                    <span className="text-neutral-400">R_NS</span>{' '}
+                    {NEUTRON_STAR_RADIUS_RS.toFixed(2)}rₛ
+                  </span>
+                  <span className="hidden lg:inline text-white/20">·</span>
+                  <span className="hidden lg:inline">
+                    <span className="text-neutral-400">z_g</span>{' '}
+                    {telemetry.nsSurfaceRedshift.toFixed(2)}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span>
+                    <span className="text-neutral-400">a*</span> {effectiveSpin.toFixed(2)}
+                  </span>
+                  <span className="text-white/20">·</span>
+                  <span>
+                    <span className="text-neutral-400">i</span> {inclinationDeg.toFixed(0)}°
+                  </span>
+                  <span className="hidden sm:inline text-white/20">·</span>
+                  <span className="hidden sm:inline">
+                    <span className="text-neutral-400">ISCO</span>{' '}
+                    {telemetry.rIscoProRs.toFixed(2)}rₛ
+                  </span>
+                  <span className="hidden lg:inline text-white/20">·</span>
+                  <span className="hidden lg:inline">
+                    <span className="text-neutral-400">g⁴</span>{' '}
+                    {telemetry.beamingBoostG4.toFixed(2)}×
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
@@ -937,11 +1105,56 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
           {showPaths && (
             <GeodesicOverlay
               rays={equatorialRays}
-              spin={spin}
+              spin={effectiveSpin}
               isNeutronStar={isNeutronStar}
               telemetry={telemetry}
               onClose={() => setShowPaths(false)}
             />
+          )}
+
+          {/* Unmistakable On-Stage Slow-Motion Clock Readout (Pulsar Mode) */}
+          {isNeutronStar && (
+            <aside
+              aria-label="Millisecond pulsar slow-motion time scale"
+              className={`absolute top-2.5 right-2.5 sm:top-3 sm:right-3 z-10 pointer-events-none max-w-[calc(100vw-1.25rem)] rounded-2xl bg-purple-950/82 border border-purple-400/45 px-2.5 py-2 sm:px-3.5 sm:py-2.5 backdrop-blur-md shadow-[0_10px_30px_rgba(0,0,0,0.65)] space-y-1 ${
+                showPaths ? 'hidden sm:block' : ''
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    isPlaying
+                      ? 'bg-purple-300 shadow-[0_0_8px_rgba(216,180,254,0.9)] motion-safe:animate-pulse'
+                      : 'bg-neutral-400'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="text-[11px] sm:text-xs font-bold font-mono tracking-wide text-purple-100 whitespace-nowrap">
+                  TIME SLOWED {slowMo.slowMoFactor.toLocaleString()}×
+                </span>
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-black/50 border border-purple-400/30 text-purple-200 tabular-nums whitespace-nowrap">
+                  1 s = {slowMo.effectiveSimMsPerSec.toFixed(2)} ms
+                </span>
+              </div>
+
+              <div className="text-[10px] sm:text-[11px] font-mono text-neutral-200 tabular-nums">
+                Real {slowMo.freqHz} Hz (P = {slowMo.periodMs.toFixed(2)} ms) →{' '}
+                <span className="text-cyan-200 font-semibold">
+                  {slowMo.visualPulsesPerSec.toFixed(2)} pulses/s
+                </span>{' '}
+                shown
+              </div>
+
+              {slowMo.isAtSpeedCap ? (
+                <div className="text-[10px] font-medium text-amber-300">
+                  Max observable speed cap (real {slowMo.freqHz} Hz blurs at 1×)
+                </div>
+              ) : (
+                <div className="text-[10px] text-purple-200/80">
+                  Slowed so individual millisecond beam sweeps are observable
+                </div>
+              )}
+            </aside>
           )}
         </div>
 
@@ -993,10 +1206,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
                 <div className="flex rounded-xl bg-black/55 p-0.5 border border-white/10">
                   <button
                     type="button"
-                    onClick={() => {
-                      setObjectType(0);
-                      setActivePresetId(null);
-                    }}
+                    onClick={() => switchObjectType(0)}
                     className={`min-h-9 px-2.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                       objectType === 0
                         ? 'bg-cyan-500/25 text-cyan-100 border border-cyan-400/40'
@@ -1007,10 +1217,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setObjectType(1);
-                      setActivePresetId(null);
-                    }}
+                    onClick={() => switchObjectType(1)}
                     className={`min-h-9 px-2.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                       objectType === 1
                         ? 'bg-purple-500/25 text-purple-100 border border-purple-400/40'
@@ -1079,10 +1286,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
                   <div className="grid grid-cols-2 flex-1 rounded-xl bg-black/55 p-0.5 border border-white/10">
                     <button
                       type="button"
-                      onClick={() => {
-                        setObjectType(0);
-                        setActivePresetId(null);
-                      }}
+                      onClick={() => switchObjectType(0)}
                       className={`min-h-10 px-2 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                         objectType === 0
                           ? 'bg-cyan-500/25 text-cyan-100 border border-cyan-400/40'
@@ -1093,10 +1297,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setObjectType(1);
-                        setActivePresetId(null);
-                      }}
+                      onClick={() => switchObjectType(1)}
                       className={`min-h-10 px-2 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                         objectType === 1
                           ? 'bg-purple-500/25 text-purple-100 border border-purple-400/40'
@@ -1155,79 +1356,164 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
 
               {/* 4 Unified Sliders (2×2 compact grid on mobile, 1×4 row on desktop) */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-1.5 lg:gap-x-4">
-                <div className="min-w-0">
-                  <div className="flex items-center justify-between gap-1 text-[11px]">
-                    <label htmlFor="kerr-mass-slider" className="text-neutral-300 font-medium truncate">
-                      Mass
-                    </label>
-                    <span className="font-mono text-cyan-300 tabular-nums whitespace-nowrap">
-                      {mass.toFixed(0)} M☉
-                      <span className="hidden sm:inline"> · {telemetry.rsKm.toFixed(0)} km</span>
-                    </span>
-                  </div>
-                  <input
-                    id="kerr-mass-slider"
-                    type="range"
-                    min={10}
-                    max={1000}
-                    step={1}
-                    value={mass}
-                    onChange={(e) => {
-                      setMass(Number(e.target.value));
-                      setActivePresetId(null);
-                    }}
-                    className="entangle-slider"
-                  />
-                </div>
+                {isNeutronStar ? (
+                  <>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px]">
+                        <label htmlFor="pulsar-mass-slider" className="text-neutral-300 font-medium truncate">
+                          Mass (TOV)
+                        </label>
+                        <span className="font-mono text-cyan-300 tabular-nums whitespace-nowrap">
+                          {pulsarMass.toFixed(2)} M☉
+                          <span className="hidden sm:inline"> · {telemetry.rsKm.toFixed(1)} km</span>
+                        </span>
+                      </div>
+                      <input
+                        id="pulsar-mass-slider"
+                        type="range"
+                        min={PULSAR_MIN_MASS}
+                        max={PULSAR_MAX_MASS}
+                        step={0.05}
+                        value={pulsarMass}
+                        aria-valuetext={`${pulsarMass.toFixed(2)} solar masses`}
+                        onChange={(e) => {
+                          setPulsarMass(Number(e.target.value));
+                          setActivePresetId(null);
+                        }}
+                        className="entangle-slider"
+                      />
+                    </div>
 
-                <div className="min-w-0">
-                  <div className="flex items-center justify-between gap-1 text-[11px]">
-                    <label htmlFor="kerr-spin-slider" className="text-neutral-300 font-medium truncate">
-                      Spin (a*)
-                    </label>
-                    <span className="font-mono text-purple-300 tabular-nums whitespace-nowrap">
-                      {spin.toFixed(2)}
-                    </span>
-                  </div>
-                  <input
-                    id="kerr-spin-slider"
-                    type="range"
-                    min={0}
-                    max={0.99}
-                    step={0.01}
-                    value={spin}
-                    onChange={(e) => {
-                      setSpin(Number(e.target.value));
-                      setActivePresetId(null);
-                    }}
-                    className="entangle-slider entangle-slider-purple"
-                  />
-                </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px]">
+                        <label htmlFor="pulsar-freq-slider" className="text-neutral-300 font-medium truncate">
+                          Spin Rate
+                        </label>
+                        <span className="font-mono text-purple-300 tabular-nums whitespace-nowrap">
+                          {pulsarFreqHz} Hz
+                          <span className="hidden sm:inline"> · {slowMo.periodMs.toFixed(1)} ms</span>
+                        </span>
+                      </div>
+                      <input
+                        id="pulsar-freq-slider"
+                        type="range"
+                        min={PULSAR_MIN_FREQ_HZ}
+                        max={PULSAR_MAX_FREQ_HZ}
+                        step={2}
+                        value={pulsarFreqHz}
+                        aria-valuetext={`${pulsarFreqHz} hertz, period ${slowMo.periodMs.toFixed(2)} milliseconds`}
+                        onChange={(e) => handlePulsarFreqChange(Number(e.target.value))}
+                        className="entangle-slider entangle-slider-purple"
+                      />
+                    </div>
 
-                <div className="min-w-0">
-                  <div className="flex items-center justify-between gap-1 text-[11px]">
-                    <label htmlFor="kerr-disk-slider" className="text-neutral-300 font-medium truncate">
-                      Disk Glow
-                    </label>
-                    <span className="font-mono text-amber-300 tabular-nums whitespace-nowrap">
-                      {diskBrightness.toFixed(2)}
-                    </span>
-                  </div>
-                  <input
-                    id="kerr-disk-slider"
-                    type="range"
-                    min={0}
-                    max={2.5}
-                    step={0.05}
-                    value={diskBrightness}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      setDiskBrightness(v);
-                      if (v > 0.01 && !showDisk) setShowDisk(true);
-                    }}
-                    className="entangle-slider entangle-slider-amber"
-                  />
-                </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px]">
+                        <label htmlFor="pulsar-slowmo-slider" className="text-neutral-300 font-medium truncate">
+                          Slow-Mo Speed
+                        </label>
+                        <span className="inline-flex items-center gap-1 font-mono text-amber-300 tabular-nums whitespace-nowrap">
+                          {slowMo.slowMoFactor.toLocaleString()}× slower
+                          {slowMo.isAtSpeedCap && (
+                            <span className="px-1 rounded bg-amber-500/20 border border-amber-400/40 text-[9px] font-bold text-amber-200">
+                              MAX
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      <input
+                        id="pulsar-slowmo-slider"
+                        type="range"
+                        min={MIN_SIM_MS_PER_SEC}
+                        max={slowMo.maxSimMsPerSec}
+                        step={SIM_MS_STEP}
+                        value={slowMo.effectiveSimMsPerSec}
+                        aria-valuetext={`${slowMo.slowMoFactor} times slower than real time, ${slowMo.visualPulsesPerSec.toFixed(2)} pulses per second`}
+                        onChange={(e) => {
+                          setPulsarSimMsPerSec(Number(e.target.value));
+                          setActivePresetId(null);
+                        }}
+                        className="entangle-slider entangle-slider-amber"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px]">
+                        <label htmlFor="kerr-mass-slider" className="text-neutral-300 font-medium truncate">
+                          Mass
+                        </label>
+                        <span className="font-mono text-cyan-300 tabular-nums whitespace-nowrap">
+                          {bhMass.toFixed(0)} M☉
+                          <span className="hidden sm:inline"> · {telemetry.rsKm.toFixed(0)} km</span>
+                        </span>
+                      </div>
+                      <input
+                        id="kerr-mass-slider"
+                        type="range"
+                        min={10}
+                        max={1000}
+                        step={1}
+                        value={bhMass}
+                        onChange={(e) => {
+                          setBhMass(Number(e.target.value));
+                          setActivePresetId(null);
+                        }}
+                        className="entangle-slider"
+                      />
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px]">
+                        <label htmlFor="kerr-spin-slider" className="text-neutral-300 font-medium truncate">
+                          Spin (a*)
+                        </label>
+                        <span className="font-mono text-purple-300 tabular-nums whitespace-nowrap">
+                          {bhSpin.toFixed(2)}
+                        </span>
+                      </div>
+                      <input
+                        id="kerr-spin-slider"
+                        type="range"
+                        min={0}
+                        max={0.99}
+                        step={0.01}
+                        value={bhSpin}
+                        onChange={(e) => {
+                          setBhSpin(Number(e.target.value));
+                          setActivePresetId(null);
+                        }}
+                        className="entangle-slider entangle-slider-purple"
+                      />
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px]">
+                        <label htmlFor="kerr-disk-slider" className="text-neutral-300 font-medium truncate">
+                          Disk Glow
+                        </label>
+                        <span className="font-mono text-amber-300 tabular-nums whitespace-nowrap">
+                          {diskBrightness.toFixed(2)}
+                        </span>
+                      </div>
+                      <input
+                        id="kerr-disk-slider"
+                        type="range"
+                        min={0}
+                        max={2.5}
+                        step={0.05}
+                        value={diskBrightness}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          setDiskBrightness(v);
+                          if (v > 0.01 && !showDisk) setShowDisk(true);
+                        }}
+                        className="entangle-slider entangle-slider-amber"
+                      />
+                    </div>
+                  </>
+                )}
 
                 <div className="min-w-0">
                   <div className="flex items-center justify-between gap-1 text-[11px]">

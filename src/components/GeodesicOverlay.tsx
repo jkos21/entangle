@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { X } from 'lucide-react';
+import { NEUTRON_STAR_RADIUS_RS } from '../physics/wasmEngine';
 import type { EquatorialRay, KerrTelemetryData } from '../types/experiments';
 
 interface GeodesicOverlayProps {
@@ -9,8 +10,6 @@ interface GeodesicOverlayProps {
   telemetry: KerrTelemetryData;
   onClose: () => void;
 }
-
-const NEUTRON_STAR_RADIUS_RS = 1.45;
 
 function toSvgPath(points: Float32Array): string {
   if (points.length < 4) return '';
@@ -112,18 +111,20 @@ const GeodesicOverlay: React.FC<GeodesicOverlayProps> = ({
               />
             )}
 
-            {/* Prograde photon sphere */}
-            <circle
-              cx="0"
-              cy="0"
-              r={telemetry.rPhProRs}
-              fill="none"
-              stroke="#fbbf24"
-              strokeWidth="1"
-              strokeDasharray="2.5 2.5"
-              opacity="0.85"
-              vectorEffect="non-scaling-stroke"
-            />
+            {/* Prograde photon sphere (lies inside the neutron star crust at R_NS = 2.40 r_s) */}
+            {!isNeutronStar && (
+              <circle
+                cx="0"
+                cy="0"
+                r={telemetry.rPhProRs}
+                fill="none"
+                stroke="#fbbf24"
+                strokeWidth="1"
+                strokeDasharray="2.5 2.5"
+                opacity="0.85"
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
 
             {/* Ray bundle */}
             {paths.map((ray) => {
@@ -182,14 +183,15 @@ const GeodesicOverlay: React.FC<GeodesicOverlayProps> = ({
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="w-2 h-2 rounded-full bg-rose-400" aria-hidden="true" />
-            Captured ({capturedCount})
+            {isNeutronStar ? `Crust Hit (${capturedCount})` : `Captured (${capturedCount})`}
           </span>
         </div>
 
         <div className="flex items-center justify-between gap-2 text-neutral-400 font-mono">
           <span className="truncate">
-            r_ph⁺ {telemetry.rPhProRs.toFixed(2)}rₛ
-            {!isNeutronStar ? ` · ISCO ${telemetry.rIscoProRs.toFixed(2)}` : ` · R_NS 1.45`}
+            {isNeutronStar
+              ? `R_NS ${NEUTRON_STAR_RADIUS_RS.toFixed(2)}rₛ · z_g ${telemetry.nsSurfaceRedshift.toFixed(2)}`
+              : `r_ph⁺ ${telemetry.rPhProRs.toFixed(2)}rₛ · ISCO ${telemetry.rIscoProRs.toFixed(2)}`}
           </span>
           <span className="shrink-0 text-amber-300/90">
             b⁺ {telemetry.bCritProRs.toFixed(2)} / b⁻ {telemetry.bCritRetroRs.toFixed(2)}

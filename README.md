@@ -10,7 +10,7 @@ An **experiment-first** interactive physics laboratory exploring General Relativ
 ### 1. Relativistic Spacetime & Compact Objects (`?exp=kerr-lensing`)
 - **Exact Kerr Solver (Rust/WASM):** Computes event horizon $r_+(a_*)$, equatorial ergosphere, Bardeen–Press–Teukolsky prograde/retrograde $r_{\text{ISCO}}^\pm$, photon-sphere radii $r_{\text{ph}}^\pm$, critical impact parameters $b_{\text{crit}}^\pm$, gravitational redshift, and relativistic Doppler beaming factor ($I_{\text{obs}} / I_{\text{emit}} = g^4$).
 - **WebGL2 RK4 Raymarcher:** Adaptive-step fourth-order Runge–Kutta null-geodesic integration with Kerr spin-orbit/quadrupole/frame-dragging terms, volumetric flared accretion disk with blackbody color-temperature shift, helical polar jets, $n=1,2$ photon-ring glow, and ACES filmic tonemapping.
-- **Compact Object Switcher:** Compare a **Kerr Black Hole** against a **Millisecond Pulsar / Magnetized Neutron Star** ($R_{\text{NS}} = 1.45 r_s$) with glowing crust grid, tilted magnetic dipole hotspots, lighthouse beams, and gravitational surface redshift $z_g$.
+- **Compact Object Switcher:** Compare a **Kerr Black Hole** against a **Millisecond Pulsar / Magnetized Neutron Star** ($R_{\text{NS}} = 2.40 r_s$, $1.10\text{–}2.25\,M_\odot$) with glowing crust grid, tilted magnetic dipole hotspots, Beloborodov light bending, gravitational surface redshift $z_g$, and an explicit slow-motion clock capped below `2.20 pulses/s` so millisecond sweeps remain observable.
 - **Equatorial Photon Paths Overlay:** Trace a live WASM ray bundle around the critical impact parameter showing deflected rays, $n=1$ photon-sphere U-turns, and horizon capture.
 - **1-Click Presets:** *EHT / Gargantua*, *Pure Einstein Ring*, *Quasar Jets*, and *Millisecond Pulsar*.
 
