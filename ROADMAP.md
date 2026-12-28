@@ -31,10 +31,10 @@ This roadmap tracks both the stabilization of **Entangle** for public release an
 
 ## Phase 2: Deployment, Verification & Public Launch
 
-- [ ] **2.1 Static CDN Deployment & Cross-Origin Isolation**
+- [x] **2.1 Static CDN Deployment & Cross-Origin Isolation**
   - Deploy static bundle with `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`, strict CSP (`script-src 'self' 'wasm-unsafe-eval'`), and `application/wasm` MIME type + Brotli compression.
   - Run thin keyless CI/CD deploy workflow (`.github/workflows/deploy.yml`) reading deploy targets solely from GitHub Actions secrets.
-- [ ] **2.2 Public Readiness Audit**
+- [x] **2.2 Public Readiness Audit**
   - Complete full-history secret & hygiene scan, verify CI green, confirm live HTTPS + CSP compliance, and publish repository.
 
 ---
