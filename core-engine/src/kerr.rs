@@ -9,8 +9,8 @@ use std::f64::consts::PI;
 /// Physical constant: Schwarzschild radius of 1 solar mass in kilometers.
 const RS_PER_SOLAR_MASS_KM: f64 = 2.953_250_08;
 
-/// Neutron star radius in Schwarzschild radii (`R_NS ≈ 1.45 r_s`).
-pub const NEUTRON_STAR_RADIUS_RS: f64 = 1.45;
+/// Canonical neutron star radius in Schwarzschild radii (`R_NS = 2.40 r_s`, ~9.9 km at 1.40 M_sun).
+pub const NEUTRON_STAR_RADIUS_RS: f64 = 2.40;
 
 /// Maximum dimensionless Kerr spin clamped below extremality.
 const MAX_SPIN: f64 = 0.998;
@@ -428,5 +428,43 @@ mod tests {
         assert!(b_pro < 2.0 && b_retro > 3.0);
         // Prograde ray at b = +2.3 escapes while retrograde ray at b = -2.3 is captured.
         assert!(2.3 > b_pro && 2.3 < b_retro);
+    }
+
+    #[test]
+    fn neutron_star_tov_mass_and_surface_redshift() {
+        let m = compute_kerr_metrics(1.4, 0.114, 75.0, true);
+        let expected_rs_km = 1.4 * RS_PER_SOLAR_MASS_KM;
+        let expected_zg = (1.0 - 1.0 / NEUTRON_STAR_RADIUS_RS).sqrt().recip() - 1.0;
+
+        assert!(
+            (m.rs_km - expected_rs_km).abs() < 1e-3,
+            "expected rs_km ≈ {expected_rs_km}, got {}",
+            m.rs_km
+        );
+        assert!(
+            (m.ns_surface_redshift - expected_zg).abs() < 1e-4,
+            "expected ns_surface_redshift ≈ {expected_zg}, got {}",
+            m.ns_surface_redshift
+        );
+
+        let packed = trace_equatorial_rays(0.114, true, 20, 480);
+        let mut cursor = 0;
+        let mut saw_crust_hit = false;
+        let mut saw_escaped = false;
+        while cursor < packed.len() {
+            let b = packed[cursor];
+            let outcome = packed[cursor + 1] as i32;
+            let count = packed[cursor + 2] as usize;
+            if b.abs() < 2.2 {
+                assert_eq!(outcome, 2, "central ray |b|={b} should hit neutron star crust");
+                saw_crust_hit = true;
+            }
+            if b.abs() > 3.5 {
+                assert_ne!(outcome, 2, "wide ray |b|={b} should escape neutron star");
+                saw_escaped = true;
+            }
+            cursor += 3 + count * 2;
+        }
+        assert!(saw_crust_hit && saw_escaped);
     }
 }

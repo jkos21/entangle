@@ -100,8 +100,8 @@ const EXPERIMENTS: ExperimentSpec[] = [
       {
         id: 'pulsar',
         label: 'Millisecond Pulsar',
-        params: 'a* = 0.65 · R = 1.45 rₛ · z_g=0.79',
-        summary: 'Magnetized neutron star crust & sweeping beams',
+        params: '300 Hz · 1.40 M☉ · 500× Slow-Mo',
+        summary: 'Time-slowed (2 ms/s) view of lensed dipole beams & z_g=0.31 crust',
       },
     ],
   },

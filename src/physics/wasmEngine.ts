@@ -9,6 +9,9 @@ import initWasm, {
 } from '../../core-engine/pkg/core_engine.js';
 import type { EquatorialRay, KerrTelemetryData, RayOutcome } from '../types/experiments';
 
+/** Canonical neutron star radius in Schwarzschild radii (R_NS = 2.40 r_s). */
+export const NEUTRON_STAR_RADIUS_RS = 2.4;
+
 let wasmPromise: Promise<InitOutput> | null = null;
 let wasmExports: InitOutput | null = null;
 
@@ -78,7 +81,7 @@ export function fallbackKerrTelemetry(
     dopplerReceding: dopplerRec,
     gravRedshift: grav,
     beamingBoostG4: (dopplerApp * grav) ** 4,
-    nsSurfaceRedshift: 1 / Math.sqrt(1 - 1 / 1.45) - 1,
+    nsSurfaceRedshift: 1 / Math.sqrt(1 - 1 / NEUTRON_STAR_RADIUS_RS) - 1,
   };
 }
 
