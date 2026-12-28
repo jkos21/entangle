@@ -27,15 +27,18 @@ uniform float u_jetSpread;
 uniform float u_pulsarSpeed;
 uniform int u_objectType;
 uniform int u_bgMode;
+uniform int u_qualityTier;
 uniform vec3 u_cameraPos;
 uniform vec3 u_cameraTarget;
 
 const float PI = 3.14159265359;
 const float TWO_PI = 6.28318530718;
 
+// Sin-free hash (avoids expensive transcendental sin() stalls on mobile GPUs).
 float hash31(vec3 p) {
-  vec3 q = fract(p * vec3(123.34, 456.21, 876.54));
-  return fract(sin(dot(q, vec3(12.9898, 78.233, 54.53))) * 43758.5453);
+  vec3 q = fract(p * 0.1031);
+  q += dot(q, q.zyx + 31.32);
+  return fract((q.x + q.y) * q.z);
 }
 
 vec3 hash33(vec3 p) {
@@ -71,7 +74,9 @@ float noise3D(vec3 x) {
 float fbm(vec3 p) {
   float value = 0.0;
   float amp = 0.5;
+  int octaves = u_qualityTier == 0 ? 3 : 4;
   for (int i = 0; i < 4; i++) {
+    if (i >= octaves) break;
     value += amp * noise3D(p);
     p = p * 2.04 + vec3(1.7, 9.2, 3.4);
     amp *= 0.5;
@@ -130,6 +135,36 @@ vec3 blackbodyColor(float kelvin) {
   return col;
 }
 
+vec3 shadeNeutronStar(
+  vec3 hitPos,
+  vec3 hitDir,
+  float rNeutronStar,
+  float rs,
+  vec3 magAxis,
+  float pulsarRotAngle
+) {
+  float rHit = max(length(hitPos), 1e-5);
+  vec3 normal = hitPos / rHit;
+  float magDot = abs(dot(normal, magAxis));
+  float hotspot = pow(max(magDot, 0.0001), 11.0) * 4.2;
+
+  float crustU = atan(normal.z, normal.x) + pulsarRotAngle;
+  float crustV = acos(clamp(normal.y, -1.0, 1.0));
+  float gridLine = max(
+    smoothstep(0.92, 0.99, abs(sin(crustU * 6.0))),
+    smoothstep(0.92, 0.99, abs(sin(crustV * 6.0)))
+  );
+  float crustBands = 0.72 + 0.28 * sin(crustV * 10.0) * sin(crustU * 5.0);
+  vec3 crustGlow = vec3(0.22, 0.56, 1.00) * crustBands + vec3(0.45, 0.85, 1.00) * gridLine * 0.9;
+  vec3 poleGlow = vec3(1.00, 0.93, 0.80) * 3.8;
+  vec3 surfaceColor = mix(crustGlow, poleGlow, clamp(hotspot, 0.0, 1.0));
+
+  // Limb brightening + surface gravitational redshift sqrt(1 - rs / R_NS)
+  float limb = pow(max(clamp(dot(normal, -hitDir), 0.0, 1.0), 0.0001), 0.55);
+  float gRedshift = sqrt(max(0.05, 1.0 - rs / rNeutronStar));
+  return surfaceColor * (0.45 + 0.85 * limb) * gRedshift;
+}
+
 vec3 sampleStars(vec3 dir, float density, float scale, float brightness) {
   vec3 g = dir * scale;
   vec3 cell = floor(g);
@@ -160,7 +195,7 @@ vec3 sampleStars(vec3 dir, float density, float scale, float brightness) {
   return color;
 }
 
-vec3 sampleBackground(vec3 dir, float time) {
+vec3 sampleBackground(vec3 dir, float time, float angularFw) {
   vec3 col = vec3(0.008, 0.010, 0.020);
 
   if (u_bgMode == 0) {
@@ -170,7 +205,8 @@ vec3 sampleBackground(vec3 dir, float time) {
     float faintDust = exp(-abs(dir.y) * 4.5) * (0.04 + 0.05 * fbm(dir * 6.0));
     col += vec3(0.10, 0.14, 0.26) * faintDust;
   } else if (u_bgMode == 1) {
-    // Spherical Celestial Grid (right ascension alpha, declination delta) — zero cube seams
+    // Spherical Celestial Grid (right ascension alpha, declination delta) — zero cube seams.
+    // Analytic angular filter width replaces screen-space derivatives inside non-uniform branches.
     float ra = atan(dir.z, dir.x); // [-pi, pi]
     float dec = asin(clamp(dir.y, -1.0, 1.0)); // [-pi/2, pi/2]
 
@@ -181,7 +217,7 @@ vec3 sampleBackground(vec3 dir, float time) {
     float dDec = abs(fract(dec * decFreq + 0.5) - 0.5);
 
     float cosDec = max(cos(dec), 0.12);
-    float dirFw = length(fwidth(dir));
+    float dirFw = angularFw;
     float fwRa = clamp(dirFw * raFreq * 0.5 / cosDec, 0.010, 0.22);
     float fwDec = clamp(dirFw * decFreq, 0.010, 0.22);
 
@@ -256,6 +292,7 @@ void main() {
 
   float fovScale = 0.62;
   vec3 rayDir = normalize(cw + (cu * ndc.x + cv * ndc.y) * fovScale);
+  float basePixelAngle = (2.6 * fovScale) / max(min(u_resolution.x, u_resolution.y), 1.0);
 
   // Keep rs = 1.0 in shader coordinates so camera distance cleanly frames the compact object.
   // Subtle mass-dependent lensing scale gives tactile feedback across 10..1000 M_sun.
@@ -265,12 +302,17 @@ void main() {
   float aParam = spinClamped * 0.5 * lensingRs;
 
   bool isNeutronStar = u_objectType == 1;
+  bool hasDisk = u_diskBrightness > 0.001;
+  bool hasJets = u_jetIntensity > 0.001;
   float rHorizon = max(0.51, u_rHorizon);
   float rNeutronStar = 1.45 * rs;
+  float rSurface = isNeutronStar ? rNeutronStar : rHorizon;
   float innerDiskRadius = isNeutronStar
     ? rNeutronStar * 1.28
     : max(rHorizon * 1.08, u_rIsco);
   float outerDiskRadius = 8.2 * rs;
+  float activeOuterRadius = hasJets ? 23.0 : (hasDisk ? 10.5 : 8.0);
+  int maxSteps = u_qualityTier == 0 ? 116 : 152;
 
   vec3 spinAxis = vec3(0.0, 1.0, 0.0);
   float pulsarTilt = 0.45; // ~26 deg magnetic obliquity
@@ -281,136 +323,160 @@ void main() {
     sin(pulsarTilt) * sin(pulsarRotAngle)
   ));
 
-  float camDist = length(u_cameraPos);
-  float escapeOutward = max(18.0, camDist + 4.0);
-  float escapeMax = max(32.0, camDist + 12.0);
-
   vec3 pos = u_cameraPos;
   vec3 dir = rayDir;
+  vec3 accel = getAccel(pos, dir, lensingRs, aParam, spinAxis);
   vec3 accumulatedColor = vec3(0.0);
   float transmittance = 1.0;
   float totalDeflection = 0.0;
 
-  const float dtBase = 0.05;
-  const int MAX_STEPS = 185;
+  for (int i = 0; i < 152; i++) {
+    if (i >= maxSteps) break;
 
-  for (int i = 0; i < MAX_STEPS; i++) {
     float r2 = dot(pos, pos);
     float r = sqrt(r2);
 
-    if (isNeutronStar) {
-      if (r <= rNeutronStar) {
-        vec3 normal = pos / max(r, 1e-5);
-        float magDot = abs(dot(normal, magAxis));
-        float hotspot = pow(max(magDot, 0.0001), 11.0) * 4.2;
-
-        float crustU = atan(normal.z, normal.x) + pulsarRotAngle;
-        float crustV = acos(clamp(normal.y, -1.0, 1.0));
-        float gridLine = max(
-          smoothstep(0.92, 0.99, abs(sin(crustU * 6.0))),
-          smoothstep(0.92, 0.99, abs(sin(crustV * 6.0)))
-        );
-        float crustBands = 0.72 + 0.28 * sin(crustV * 10.0) * sin(crustU * 5.0);
-        vec3 crustGlow = vec3(0.22, 0.56, 1.00) * crustBands + vec3(0.45, 0.85, 1.00) * gridLine * 0.9;
-        vec3 poleGlow = vec3(1.00, 0.93, 0.80) * 3.8;
-        vec3 surfaceColor = mix(crustGlow, poleGlow, clamp(hotspot, 0.0, 1.0));
-
-        // Limb brightening + surface gravitational redshift sqrt(1 - rs / R_NS)
-        float limb = pow(max(clamp(dot(normal, -dir), 0.0, 1.0), 0.0001), 0.55);
-        float gRedshift = sqrt(max(0.05, 1.0 - rs / rNeutronStar));
-        accumulatedColor += surfaceColor * (0.45 + 0.85 * limb) * gRedshift * transmittance;
-        transmittance = 0.0;
-        break;
+    // Fallback immediate surface hit check.
+    if (r <= rSurface) {
+      if (isNeutronStar) {
+        accumulatedColor += shadeNeutronStar(pos, dir, rNeutronStar, rs, magAxis, pulsarRotAngle) * transmittance;
       }
-    } else if (r <= rHorizon) {
       transmittance = 0.0;
       break;
     }
 
+    // Outgoing weak-field escape with exact closed-form asymptotic Einstein deflection tail.
     float outwardDot = dot(pos, dir);
-    if ((r > escapeOutward && outwardDot > 0.0) || r > escapeMax) {
+    if (outwardDot > 0.0 && r > activeOuterRadius) {
+      vec3 bPerp = pos - dir * outwardDot;
+      float tailCoeff = (lensingRs * (r - outwardDot) * (2.0 * r + outwardDot))
+        / max(2.0 * (r + outwardDot) * r * r * r, 1e-4);
+      vec3 prevDir = dir;
+      dir = normalize(dir - bPerp * tailCoeff);
+      totalDeflection += acos(clamp(dot(prevDir, dir), -1.0, 1.0));
       break;
     }
 
-    float dt = dtBase * clamp(r * 0.42, 0.26, 3.0);
-    float r3 = r2 * r;
+    // Adaptive weak-to-strong step sizing so zoomed-out cameras never starve strong-field budget.
+    float dt;
+    if (r > activeOuterRadius) {
+      dt = clamp(0.26 + (r - activeOuterRadius) * 0.38, 0.26, 4.5);
+    } else if (hasJets && r > 10.5) {
+      vec3 jAxis = isNeutronStar ? magAxis : spinAxis;
+      float axP = dot(pos, jAxis);
+      float pDist = length(pos - jAxis * axP);
+      float bRad = max(0.11, (abs(axP) - 0.5) * u_jetSpread + 0.16);
+      float jetGap = pDist - bRad;
+      dt = jetGap > 0.55
+        ? clamp(min(0.24 + (r - 10.5) * 0.22, jetGap * 0.65), 0.20, 1.6)
+        : 0.22;
+    } else {
+      dt = clamp(0.028 + max(0.0, r - rSurface) * 0.056, 0.024, 0.52);
+    }
 
-    // 4th-order Runge-Kutta geodesic step
-    vec3 k1v = getAccel(pos, dir, lensingRs, aParam, spinAxis);
-    vec3 k1p = dir;
+    // Thin-disk slab landing & interior sampling guard prevents skipping the disk when zoomed out.
+    if (hasDisk && r < outerDiskRadius + 1.2) {
+      float diskH = 0.072 * max(r, innerDiskRadius);
+      float slabHalf = diskH * 2.35;
+      float distToSlab = abs(pos.y) - slabHalf;
+      if (distToSlab <= 0.0 && r >= innerDiskRadius * 0.88) {
+        dt = min(dt, clamp(diskH * 0.85 / max(abs(dir.y), 0.18), 0.024, 0.22));
+      } else if (distToSlab > 0.0 && pos.y * dir.y < 0.0) {
+        float hitDist = distToSlab / max(abs(dir.y), 0.06);
+        if (dt > hitDist + 0.03) {
+          dt = max(0.03, hitDist + 0.015);
+        }
+      }
+    }
 
-    vec3 p2 = pos + k1p * (dt * 0.5);
-    vec3 v2 = dir + k1v * (dt * 0.5);
-    vec3 k2v = getAccel(p2, v2, lensingRs, aParam, spinAxis);
-    vec3 k2p = v2;
-
-    vec3 p3 = pos + k2p * (dt * 0.5);
-    vec3 v3 = dir + k2v * (dt * 0.5);
-    vec3 k3v = getAccel(p3, v3, lensingRs, aParam, spinAxis);
-    vec3 k3p = v3;
-
-    vec3 p4 = pos + k3p * dt;
-    vec3 v4 = dir + k3v * dt;
-    vec3 k4v = getAccel(p4, v4, lensingRs, aParam, spinAxis);
-    vec3 k4p = v4;
-
+    // Symplectic Velocity-Verlet geodesic step (1 getAccel evaluation per step).
     vec3 oldDir = dir;
-    dir = normalize(dir + (k1v + 2.0 * k2v + 2.0 * k3v + k4v) * (dt / 6.0));
-    vec3 nextPos = pos + (k1p + 2.0 * k2p + 2.0 * k3p + k4p) * (dt / 6.0);
+    vec3 vHalf = normalize(dir + accel * (0.5 * dt));
+    vec3 nextPos = pos + vHalf * dt;
+    vec3 nextAccel = getAccel(nextPos, vHalf, lensingRs, aParam, spinAxis);
+    vec3 nextDir = normalize(vHalf + nextAccel * (0.5 * dt));
+    totalDeflection += acos(clamp(dot(oldDir, nextDir), -1.0, 1.0));
 
-    totalDeflection += acos(clamp(dot(oldDir, dir), -1.0, 1.0));
+    // Sub-step sphere intersection against rSurface so large weak-field steps cannot tunnel through.
+    vec3 seg = nextPos - pos;
+    float segLen2 = dot(seg, seg);
+    float tClosest = clamp(-dot(pos, seg) / max(segLen2, 1e-8), 0.0, 1.0);
+    vec3 closestPt = pos + seg * tClosest;
+    if (dot(closestPt, closestPt) <= rSurface * rSurface) {
+      if (isNeutronStar) {
+        float bProj = dot(pos, seg);
+        float cTerm = r2 - rSurface * rSurface;
+        float disc = max(0.0, bProj * bProj - segLen2 * cTerm);
+        float tHit = clamp((-bProj - sqrt(disc)) / max(segLen2, 1e-8), 0.0, 1.0);
+        vec3 hitPos = pos + seg * tHit;
+        vec3 hitDir = normalize(mix(oldDir, nextDir, tHit));
+        accumulatedColor += shadeNeutronStar(hitPos, hitDir, rNeutronStar, rs, magAxis, pulsarRotAngle) * transmittance;
+      }
+      transmittance = 0.0;
+      break;
+    }
+
+    // Midpoint volumetric sampling for accretion disk & polar jets.
+    vec3 samplePos = 0.5 * (pos + nextPos);
+    float sampleR2 = dot(samplePos, samplePos);
+    float sampleR = sqrt(sampleR2);
+    vec3 sampleDir = vHalf;
 
     // Volumetric flared accretion disk
-    if (u_diskBrightness > 0.001) {
-      float diskHeight = 0.072 * r;
-      float distToEq = abs(pos.y);
+    if (hasDisk) {
+      float diskHeight = 0.072 * sampleR;
+      float distToEq = abs(samplePos.y);
 
-      if (distToEq < diskHeight * 2.3 && r >= innerDiskRadius && r <= outerDiskRadius) {
-        float radialNorm = (r - innerDiskRadius) / max(0.01, outerDiskRadius - innerDiskRadius);
+      if (distToEq < diskHeight * 2.35 && sampleR >= innerDiskRadius && sampleR <= outerDiskRadius) {
+        float radialNorm = (sampleR - innerDiskRadius) / max(0.01, outerDiskRadius - innerDiskRadius);
         float radialDensity = smoothstep(0.0, 0.08, radialNorm)
           * pow(max(0.0001, 1.0 - smoothstep(0.24, 1.0, radialNorm)), 1.65);
         float verticalDensity = exp(-0.5 * (distToEq * distToEq) / max(0.0001, diskHeight * diskHeight));
 
-        float omega = sqrt(rs / max(0.02, r3));
-        float diskPhi = atan(pos.z, pos.x) - u_time * 0.85 * omega;
-        float spiral = 0.68 + 0.32 * sin(diskPhi * 3.0 + r * 2.3);
-        float turb = 0.65 + 0.70 * noise3D(vec3(cos(diskPhi) * r * 1.4, pos.y * 8.0, sin(diskPhi) * r * 1.4));
+        // Cheap early rejection before trig, noise, and blackbody color evaluation.
+        float preDensity = radialDensity * verticalDensity * dt * 3.2 * u_diskBrightness;
+        if (preDensity > 0.0007) {
+          float sampleR3 = sampleR2 * sampleR;
+          float omega = sqrt(rs / max(0.02, sampleR3));
+          float diskPhi = atan(samplePos.z, samplePos.x) - u_time * 0.85 * omega;
+          float spiral = 0.68 + 0.32 * sin(diskPhi * 3.0 + sampleR * 2.3);
+          float turb = 0.65 + 0.70 * noise3D(vec3(cos(diskPhi) * sampleR * 1.4, samplePos.y * 8.0, sin(diskPhi) * sampleR * 1.4));
 
-        float stepDensity = radialDensity * verticalDensity * spiral * turb * dt * 3.2 * u_diskBrightness;
+          float stepDensity = preDensity * spiral * turb;
+          if (stepDensity > 0.001) {
+            float vKepler = sqrt(rs / max(0.02, 2.0 * sampleR)) * (1.0 + 0.16 * spinClamped);
+            vec3 tangent = normalize(cross(spinAxis, samplePos));
+            float beta = min(0.84, vKepler);
+            float gamma = 1.0 / sqrt(max(0.02, 1.0 - beta * beta));
+            float cosTheta = dot(tangent, -sampleDir);
+            float doppler = 1.0 / (gamma * max(0.18, 1.0 - beta * cosTheta));
+            float gravRedshift = sqrt(max(0.18, 1.0 - rHorizon / max(sampleR, rHorizon * 1.08)));
+            float totalShift = doppler * gravRedshift;
 
-        if (stepDensity > 0.001) {
-          float vKepler = sqrt(rs / max(0.02, 2.0 * r)) * (1.0 + 0.16 * spinClamped);
-          vec3 tangent = normalize(cross(spinAxis, pos));
-          float beta = min(0.84, vKepler);
-          float gamma = 1.0 / sqrt(max(0.02, 1.0 - beta * beta));
-          float cosTheta = dot(tangent, -dir);
-          float doppler = 1.0 / (gamma * max(0.18, 1.0 - beta * cosTheta));
-          float gravRedshift = sqrt(max(0.18, 1.0 - rHorizon / max(r, rHorizon * 1.08)));
-          float totalShift = doppler * gravRedshift;
+            float tempLocal = (u_diskTemp * pow(max(0.05, innerDiskRadius / sampleR), 0.72)) * clamp(totalShift, 0.42, 1.75);
+            vec3 emitColor = blackbodyColor(tempLocal);
 
-          float tempLocal = (u_diskTemp * pow(max(0.05, innerDiskRadius / r), 0.72)) * clamp(totalShift, 0.42, 1.75);
-          vec3 emitColor = blackbodyColor(tempLocal);
+            // Liouville invariant I_obs / I_emit = g^4 (gentle roll-off preserves rich disk texture)
+            float beamingBoost = pow(clamp(totalShift, 0.30, 1.95), 3.6);
+            vec3 diskEmission = emitColor * beamingBoost * stepDensity * 1.15;
 
-          // Liouville invariant I_obs / I_emit = g^4 (gentle roll-off preserves rich disk texture)
-          float beamingBoost = pow(clamp(totalShift, 0.30, 1.95), 3.6);
-          vec3 diskEmission = emitColor * beamingBoost * stepDensity * 1.15;
+            accumulatedColor += diskEmission * transmittance;
+            transmittance *= exp(-stepDensity * 0.62);
 
-          accumulatedColor += diskEmission * transmittance;
-          transmittance *= exp(-stepDensity * 0.62);
-
-          if (transmittance < 0.01) {
-            break;
+            if (transmittance < 0.01) {
+              break;
+            }
           }
         }
       }
     }
 
     // Relativistic polar jets & pulsar lighthouse beams
-    if (u_jetIntensity > 0.001) {
+    if (hasJets) {
       vec3 jetAxis = isNeutronStar ? magAxis : spinAxis;
-      float axisProj = dot(pos, jetAxis);
+      float axisProj = dot(samplePos, jetAxis);
       float projDist = abs(axisProj);
-      vec3 perpVec = pos - jetAxis * axisProj;
+      vec3 perpVec = samplePos - jetAxis * axisProj;
       float perpDist = length(perpVec);
       float baseMin = isNeutronStar ? rNeutronStar * 0.92 : max(0.75, rHorizon * 1.05);
       float beamRadius = max(0.11, (projDist - baseMin * 0.5) * u_jetSpread + 0.16);
@@ -422,13 +488,13 @@ void main() {
         float helixAngle = atan(perpVec.z, perpVec.x) + projDist * 1.15 - u_time * 3.8;
         float helical = 0.72 + 0.35 * sin(helixAngle * 2.0);
 
-        vec3 knotPos = pos * 2.6 - jetAxis * sign(axisProj) * u_time * 5.2;
+        vec3 knotPos = samplePos * 2.6 - jetAxis * sign(axisProj) * u_time * 5.2;
         float knot = noise3D(knotPos);
         float knotBoost = 0.55 + pow(max(knot, 0.0001), 2.5) * 2.8;
 
         float pulseMod = 1.0;
         if (isNeutronStar) {
-          float align = max(0.0001, dot(-dir, jetAxis * sign(axisProj)));
+          float align = max(0.0001, dot(-sampleDir, jetAxis * sign(axisProj)));
           pulseMod = 0.65 + 2.4 * pow(align, 4.0);
         }
 
@@ -449,15 +515,28 @@ void main() {
     }
 
     pos = nextPos;
+    dir = nextDir;
+    accel = nextAccel;
+  }
+
+  // Horizon capture safety guard: trapped rays at step exhaustion cannot leak background sky.
+  float endR2 = dot(pos, pos);
+  if (
+    transmittance > 0.005 &&
+    !isNeutronStar &&
+    (endR2 < rHorizon * rHorizon * 3.61 || (dot(pos, dir) <= 0.0 && endR2 < rHorizon * rHorizon * 6.25))
+  ) {
+    transmittance = 0.0;
   }
 
   if (transmittance > 0.005) {
-    vec3 bg = sampleBackground(dir, u_time);
+    float angularFw = basePixelAngle * (1.0 + min(totalDeflection, 4.0) * 0.85);
+    vec3 bg = sampleBackground(dir, u_time, angularFw);
 
     // Relativistic n=1, n=2 photon-ring deflection glow
     float n1Ring = smoothstep(2.6, 3.8, totalDeflection) * (1.0 - smoothstep(3.9, 6.2, totalDeflection));
     float n2Ring = smoothstep(5.8, 8.2, totalDeflection);
-    float ringScale = isNeutronStar ? 0.25 : (u_diskBrightness > 0.01 ? 1.0 : 0.45);
+    float ringScale = isNeutronStar ? 0.25 : (hasDisk ? 1.0 : 0.45);
     vec3 photonRingColor = isNeutronStar
       ? vec3(0.55, 0.78, 1.00)
       : vec3(1.00, 0.86, 0.62);

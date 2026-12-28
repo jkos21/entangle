@@ -23,6 +23,14 @@ input[type="range"].entangle-slider {
   border: 0;
   background: transparent;
   cursor: pointer;
+  touch-action: pan-y;
+}
+
+@media (pointer: coarse) {
+  input[type="range"].entangle-slider {
+    --slider-thumb-size: 1.25rem;
+    block-size: 2.5rem;
+  }
 }
 
 input[type="range"].entangle-slider::-webkit-slider-runnable-track {
