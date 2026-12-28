@@ -85,3 +85,13 @@ input[type="range"].entangle-slider:focus-visible {
 .entangle-slider-rose {
   --slider-fill-color: #fb7185;
 }
+
+/* Native modal dialog scroll containment */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}

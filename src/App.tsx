@@ -1,13 +1,50 @@
 import { useCallback, useEffect, useState } from 'react';
 import './index.css';
-import Laboratory from './components/Laboratory';
+import Laboratory, { type LastSessionRecord } from './components/Laboratory';
 import GravitationalLensing from './components/GravitationalLensing';
 import QuantumWaveLab from './components/QuantumWaveLab';
 import type { ExperimentId } from './types/experiments';
 
+const LAST_SESSION_KEY = 'entangle:last-session';
+
 interface RouteState {
   exp: ExperimentId | null;
   preset: string | null;
+}
+
+function isExperimentId(value: unknown): value is ExperimentId {
+  return value === 'kerr-lensing' || value === 'quantum-wave';
+}
+
+function readLastSession(): LastSessionRecord | null {
+  try {
+    const raw = window.localStorage.getItem(LAST_SESSION_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      'exp' in parsed &&
+      isExperimentId((parsed as { exp: unknown }).exp)
+    ) {
+      const presetVal = (parsed as { preset?: unknown }).preset;
+      return {
+        exp: (parsed as { exp: ExperimentId }).exp,
+        preset: typeof presetVal === 'string' ? presetVal : null,
+      };
+    }
+  } catch {
+    // Ignore storage access errors in strict privacy contexts.
+  }
+  return null;
+}
+
+function writeLastSession(record: LastSessionRecord): void {
+  try {
+    window.localStorage.setItem(LAST_SESSION_KEY, JSON.stringify(record));
+  } catch {
+    // Ignore storage write errors in strict privacy contexts.
+  }
 }
 
 function parseRouteFromUrl(): RouteState {
@@ -26,12 +63,43 @@ function parseRouteFromUrl(): RouteState {
 
 function App() {
   const [route, setRoute] = useState<RouteState>(() => parseRouteFromUrl());
+  const [lastSession, setLastSession] = useState<LastSessionRecord | null>(() => {
+    const initial = parseRouteFromUrl();
+    if (initial.exp) {
+      return { exp: initial.exp, preset: initial.preset };
+    }
+    return readLastSession();
+  });
 
   useEffect(() => {
-    const onPopState = () => setRoute(parseRouteFromUrl());
+    const onPopState = () => {
+      const next = parseRouteFromUrl();
+      setRoute(next);
+      if (next.exp) {
+        const record: LastSessionRecord = { exp: next.exp, preset: next.preset };
+        writeLastSession(record);
+        setLastSession(record);
+      }
+    };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  useEffect(() => {
+    if (route.exp) {
+      writeLastSession({ exp: route.exp, preset: route.preset });
+    }
+  }, [route.exp, route.preset]);
+
+  useEffect(() => {
+    if (route.exp === 'kerr-lensing') {
+      document.title = 'Relativistic Spacetime — Entangle';
+    } else if (route.exp === 'quantum-wave') {
+      document.title = 'Quantum Wave Lab — Entangle';
+    } else {
+      document.title = 'Entangle — Interactive Relativity & Quantum Sandbox';
+    }
+  }, [route.exp]);
 
   const navigate = useCallback((exp: ExperimentId | null, preset?: string) => {
     const url = new URL(window.location.href);
@@ -42,6 +110,9 @@ function App() {
       } else {
         url.searchParams.delete('preset');
       }
+      const record: LastSessionRecord = { exp, preset: preset ?? null };
+      writeLastSession(record);
+      setLastSession(record);
     } else {
       url.searchParams.delete('exp');
       url.searchParams.delete('preset');
@@ -73,30 +144,10 @@ function App() {
   }
 
   return (
-    <div className="min-h-dvh bg-[#03050a] text-white font-sans flex flex-col items-center px-5 sm:px-8 pt-12 pb-16 relative overflow-x-hidden">
-      <div className="fixed inset-0 z-0 pointer-events-none" aria-hidden="true">
-        <div className="absolute top-[-12%] left-[-8%] w-[48%] h-[48%] bg-indigo-900/20 rounded-full blur-[130px] mix-blend-screen" />
-        <div className="absolute bottom-[-12%] right-[-8%] w-[52%] h-[52%] bg-cyan-900/15 rounded-full blur-[150px] mix-blend-screen" />
-      </div>
-
-      <header className="relative z-10 text-center max-w-3xl mb-10 sm:mb-14">
-        <h1 className="text-5xl sm:text-6xl font-extrabold mb-4 bg-gradient-to-br from-cyan-300 via-indigo-300 to-fuchsia-400 bg-clip-text text-transparent tracking-tight">
-          Entangle
-        </h1>
-        <p className="text-neutral-300 text-base sm:text-lg leading-relaxed">
-          An interactive physics sandbox for General Relativity and Quantum Mechanics. Manipulate
-          live simulations first, then open the equations driven by your exact parameters.
-        </p>
-      </header>
-
-      <main className="w-full flex justify-center relative z-10">
-        <Laboratory onSelectExperiment={(id, preset) => navigate(id, preset)} />
-      </main>
-
-      <footer className="relative z-10 mt-14 text-center text-xs text-neutral-500">
-        100% client-side · Rust/WebAssembly + WebGL2 · MIT Licensed
-      </footer>
-    </div>
+    <Laboratory
+      onSelectExperiment={(id, preset) => navigate(id, preset)}
+      lastSession={lastSession}
+    />
   );
 }
 
