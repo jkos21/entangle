@@ -165,3 +165,24 @@ test('WASM integration: QuantumWaveSim duality, detector sampling, and tunneling
     sim.free();
   }
 });
+
+test('blackhole shader invariants: zoom-out accuracy, Velocity-Verlet, and mobile safety', () => {
+  const shaderPath = path.join(ROOT, 'src', 'components', 'shaders', 'blackhole.ts');
+  const source = fs.readFileSync(shaderPath, 'utf8');
+
+  assert.match(source, /#version 300 es/);
+  assert.match(source, /uniform int u_qualityTier;/);
+  assert.match(source, /tailCoeff/, 'expected asymptotic weak-field deflection tail on escape');
+  assert.match(
+    source,
+    /endR2\s*<\s*rHorizon\s*\*\s*rHorizon\s*\*\s*3\.61/,
+    'expected horizon capture safety guard for trapped rays at step exhaustion',
+  );
+  assert.doesNotMatch(source, /fwidth\s*\(/, 'non-uniform fwidth() must not appear in blackhole.ts');
+
+  const loopStart = source.indexOf('for (int i = 0; i < 152; i++)');
+  assert.ok(loopStart > 0, 'expected bounded Velocity-Verlet raymarch loop');
+  const loopBody = source.slice(loopStart);
+  const accelCallsInLoop = [...loopBody.matchAll(/\bgetAccel\s*\(/g)].length;
+  assert.equal(accelCallsInLoop, 1, 'expected exactly 1 getAccel evaluation per Verlet step inside loop');
+});

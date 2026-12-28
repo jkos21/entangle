@@ -32,6 +32,7 @@ interface CameraState {
 interface PresetConfig {
   id: string;
   label: string;
+  shortLabel: string;
   objectType: CompactObjectType;
   mass: number;
   spin: number;
@@ -46,10 +47,21 @@ interface PresetConfig {
   camera: CameraState;
 }
 
+const MIN_CAMERA_DIST = 5.5;
+const MAX_CAMERA_DIST = 38.0;
+
+const SKY_MODES = [
+  { id: 0, shortLabel: 'Stars', label: 'Deep Starfield' },
+  { id: 1, shortLabel: 'Grid', label: 'Celestial Grid' },
+  { id: 2, shortLabel: 'Galaxy', label: 'Galactic Bulge' },
+  { id: 3, shortLabel: 'Nebula', label: 'Emission Nebula' },
+] as const;
+
 const PRESETS: PresetConfig[] = [
   {
     id: 'eht',
     label: 'EHT / Gargantua',
+    shortLabel: 'Gargantua',
     objectType: 0,
     mass: 100,
     spin: 0.94,
@@ -66,6 +78,7 @@ const PRESETS: PresetConfig[] = [
   {
     id: 'einstein-ring',
     label: 'Einstein Ring',
+    shortLabel: 'Einstein Ring',
     objectType: 0,
     mass: 180,
     spin: 0.0,
@@ -82,6 +95,7 @@ const PRESETS: PresetConfig[] = [
   {
     id: 'quasar',
     label: 'Quasar Jets',
+    shortLabel: 'Quasar',
     objectType: 0,
     mass: 450,
     spin: 0.99,
@@ -98,6 +112,7 @@ const PRESETS: PresetConfig[] = [
   {
     id: 'pulsar',
     label: 'Pulsar',
+    shortLabel: 'Pulsar',
     objectType: 1,
     mass: 14,
     spin: 0.65,
@@ -131,7 +146,15 @@ function clampPitch(pitch: number): number {
 }
 
 function clampDistance(dist: number): number {
-  return Math.max(6.2, Math.min(30.0, dist));
+  return Math.max(MIN_CAMERA_DIST, Math.min(MAX_CAMERA_DIST, dist));
+}
+
+function detectMobileTier(cssWidth: number, cssHeight: number): boolean {
+  const coarse =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  return coarse || Math.min(cssWidth, cssHeight) < 640;
 }
 
 const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
@@ -148,7 +171,9 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
   const [mass, setMass] = useState<number>(initialConfig.mass);
   const [spin, setSpin] = useState<number>(initialConfig.spin);
   const [diskBrightness, setDiskBrightness] = useState<number>(
-    initialConfig.showDisk ? Math.max(initialConfig.diskBrightness, 0.85) : initialConfig.diskBrightness,
+    initialConfig.showDisk
+      ? Math.max(initialConfig.diskBrightness, 0.85)
+      : initialConfig.diskBrightness,
   );
   const [showDisk, setShowDisk] = useState<boolean>(initialConfig.showDisk);
   const [showJets, setShowJets] = useState<boolean>(initialConfig.showJets);
@@ -161,19 +186,22 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
   });
   const [isControlsExpanded, setIsControlsExpanded] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
-    return window.innerWidth >= 768;
+    return window.innerWidth >= 1024;
   });
   const [wasmReady, setWasmReady] = useState<boolean>(false);
   const [webglError, setWebglError] = useState<string | null>(null);
   const [inclinationDeg, setInclinationDeg] = useState<number>(() =>
     inclinationDegFromPitch(initialConfig.camera.pitch),
   );
+  const [cameraDistance, setCameraDistance] = useState<number>(initialConfig.camera.distance);
 
   // Live refs read directly inside the single WebGL2 rAF loop (zero shader recompiles)
   const cameraRef = useRef<CameraState>({ ...initialConfig.camera });
-  const lastInclinationPushRef = useRef<number>(0);
+  const lastHudPushRef = useRef<number>(0);
+  const wheelSyncTimerRef = useRef<number | null>(null);
   const simTimeRef = useRef<number>(0);
   const isPlayingRef = useRef<boolean>(isPlaying);
+  const dirtyRef = useRef<boolean>(true);
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchDistRef = useRef<number | null>(null);
 
@@ -225,6 +253,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
   // Keep live shader ref synchronized with React controls & exact WASM radii
   useEffect(() => {
     isPlayingRef.current = isPlaying;
+    dirtyRef.current = true;
   }, [isPlaying]);
 
   useEffect(() => {
@@ -244,6 +273,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
       rHorizon: telemetry.rHorizonRs,
       rIsco: telemetry.rIscoProRs,
     };
+    dirtyRef.current = true;
   }, [
     activePresetId,
     objectType,
@@ -258,12 +288,13 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
     telemetry.rIscoProRs,
   ]);
 
-  const syncInclination = useCallback((force = false) => {
+  const syncCameraHud = useCallback((force = false) => {
     const now = performance.now();
-    // Throttle live UI/MathReveal updates to ~14 Hz while dragging
-    if (!force && now - lastInclinationPushRef.current < 72) return;
-    lastInclinationPushRef.current = now;
+    // Throttle live UI/MathReveal updates to ~14 Hz while dragging/pinching/scrolling
+    if (!force && now - lastHudPushRef.current < 72) return;
+    lastHudPushRef.current = now;
     setInclinationDeg(inclinationDegFromPitch(cameraRef.current.pitch));
+    setCameraDistance(cameraRef.current.distance);
   }, []);
 
   const applyPreset = useCallback((presetId: string) => {
@@ -272,12 +303,16 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
     setObjectType(preset.objectType);
     setMass(preset.mass);
     setSpin(preset.spin);
-    setDiskBrightness(preset.showDisk ? preset.diskBrightness : Math.max(preset.diskBrightness, 0.95));
+    setDiskBrightness(
+      preset.showDisk ? preset.diskBrightness : Math.max(preset.diskBrightness, 0.95),
+    );
     setShowDisk(preset.showDisk);
     setShowJets(preset.showJets);
     setBgMode(preset.bgMode);
     cameraRef.current = { ...preset.camera };
+    dirtyRef.current = true;
     setInclinationDeg(inclinationDegFromPitch(preset.camera.pitch));
+    setCameraDistance(preset.camera.distance);
   }, []);
 
   // Sync if parent updates initialPreset while mounted
@@ -292,17 +327,48 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
   const handleResetView = useCallback(() => {
     const target = resolvePreset(activePresetId).camera;
     cameraRef.current = { ...target };
+    dirtyRef.current = true;
     setInclinationDeg(inclinationDegFromPitch(target.pitch));
+    setCameraDistance(target.distance);
   }, [activePresetId]);
+
+  const handleDistanceSlider = useCallback((value: number) => {
+    const nextDist = clampDistance(value);
+    cameraRef.current.distance = nextDist;
+    dirtyRef.current = true;
+    setCameraDistance(nextDist);
+    setActivePresetId(null);
+  }, []);
 
   const setCameraPitchDeg = useCallback((degFromEquator: number) => {
     const incRad = (Math.max(2, Math.min(90, degFromEquator)) * Math.PI) / 180;
     const pitch = clampPitch(Math.PI / 2 - incRad);
     cameraRef.current.pitch = pitch;
+    dirtyRef.current = true;
     setInclinationDeg(inclinationDegFromPitch(pitch));
   }, []);
 
-  // Keep WebGL2 shader compiled ONCE on mount with ResizeObserver + full GPU cleanup
+  const handleToggleMath = useCallback(() => {
+    setIsMathOpen((prev) => {
+      const next = !prev;
+      if (next && typeof window !== 'undefined' && window.innerWidth < 1024) {
+        setIsControlsExpanded(false);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleControls = useCallback(() => {
+    setIsControlsExpanded((prev) => {
+      const next = !prev;
+      if (next && typeof window !== 'undefined' && window.innerWidth < 1024) {
+        setIsMathOpen(false);
+      }
+      return next;
+    });
+  }, []);
+
+  // Keep WebGL2 shader compiled ONCE on mount with ResizeObserver, adaptive scaling & cleanup
   useEffect(() => {
     const canvas = canvasRef.current;
     const stage = stageRef.current;
@@ -394,23 +460,41 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
       pulsarSpeed: gl.getUniformLocation(program, 'u_pulsarSpeed'),
       objectType: gl.getUniformLocation(program, 'u_objectType'),
       bgMode: gl.getUniformLocation(program, 'u_bgMode'),
+      qualityTier: gl.getUniformLocation(program, 'u_qualityTier'),
       cameraPos: gl.getUniformLocation(program, 'u_cameraPos'),
       cameraTarget: gl.getUniformLocation(program, 'u_cameraTarget'),
     };
 
-    const resizeCanvas = () => {
-      const rect = stage.getBoundingClientRect();
-      const cssWidth = Math.max(1, Math.round(rect.width));
-      const cssHeight = Math.max(1, Math.round(rect.height));
-      const dprCap = cssWidth < 640 ? 1.15 : 1.5;
+    let cssWidth = 1;
+    let cssHeight = 1;
+    let mobileTier = false;
+    let renderScale = 1.0;
+    let slowFrames = 0;
+    let fastFrames = 0;
+
+    const applyCanvasResolution = () => {
+      const dprCap = mobileTier ? 1.0 : 1.5;
       const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
-      const targetWidth = Math.max(1, Math.round(cssWidth * dpr));
-      const targetHeight = Math.max(1, Math.round(cssHeight * dpr));
+      const targetWidth = Math.max(1, Math.round(cssWidth * dpr * renderScale));
+      const targetHeight = Math.max(1, Math.round(cssHeight * dpr * renderScale));
       if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
         canvas.width = targetWidth;
         canvas.height = targetHeight;
         gl.viewport(0, 0, targetWidth, targetHeight);
+        dirtyRef.current = true;
       }
+    };
+
+    const resizeCanvas = () => {
+      const rect = stage.getBoundingClientRect();
+      cssWidth = Math.max(1, Math.round(rect.width));
+      cssHeight = Math.max(1, Math.round(rect.height));
+      mobileTier = detectMobileTier(cssWidth, cssHeight);
+      const minScale = mobileTier ? 0.65 : 0.75;
+      if (renderScale < minScale) {
+        renderScale = minScale;
+      }
+      applyCanvasResolution();
     };
 
     resizeCanvas();
@@ -421,18 +505,74 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
       event.preventDefault();
       const delta = event.deltaY * 0.015;
       cameraRef.current.distance = clampDistance(cameraRef.current.distance + delta);
+      dirtyRef.current = true;
+      syncCameraHud(false);
+      if (wheelSyncTimerRef.current !== null) {
+        window.clearTimeout(wheelSyncTimerRef.current);
+      }
+      wheelSyncTimerRef.current = window.setTimeout(() => {
+        wheelSyncTimerRef.current = null;
+        syncCameraHud(true);
+      }, 110);
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
+
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        lastTimestamp = performance.now();
+        dirtyRef.current = true;
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     let frameId = 0;
     let lastTimestamp = performance.now();
 
     const render = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0, (now - lastTimestamp) * 0.001));
+      const rawDtMs = Math.max(0, now - lastTimestamp);
+      const dt = Math.min(0.05, rawDtMs * 0.001);
       lastTimestamp = now;
-      if (isPlayingRef.current) {
-        simTimeRef.current += dt;
+
+      if (document.hidden) {
+        frameId = requestAnimationFrame(render);
+        return;
       }
+
+      const playing = isPlayingRef.current;
+      if (!playing && !dirtyRef.current) {
+        frameId = requestAnimationFrame(render);
+        return;
+      }
+
+      if (playing) {
+        simTimeRef.current += dt;
+        // Dynamic frame-time scaling with hysteresis keeps mobile frame pacing smooth.
+        if (rawDtMs > 0 && rawDtMs < 100) {
+          const minScale = mobileTier ? 0.65 : 0.75;
+          if (rawDtMs > 23) {
+            slowFrames += 1;
+            fastFrames = 0;
+            if (slowFrames >= 14 && renderScale > minScale) {
+              renderScale = Math.max(minScale, Math.round((renderScale - 0.1) * 100) / 100);
+              slowFrames = 0;
+              applyCanvasResolution();
+            }
+          } else if (rawDtMs < 12.5) {
+            fastFrames += 1;
+            slowFrames = 0;
+            if (fastFrames >= 50 && renderScale < 1.0) {
+              renderScale = Math.min(1.0, Math.round((renderScale + 0.1) * 100) / 100);
+              fastFrames = 0;
+              applyCanvasResolution();
+            }
+          } else {
+            slowFrames = 0;
+            fastFrames = 0;
+          }
+        }
+      }
+
+      dirtyRef.current = false;
 
       const cam = cameraRef.current;
       const cy = Math.cos(cam.yaw);
@@ -460,6 +600,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
       gl.uniform1f(uniforms.pulsarSpeed, p.pulsarSpeed);
       gl.uniform1i(uniforms.objectType, p.objectType);
       gl.uniform1i(uniforms.bgMode, p.bgMode);
+      gl.uniform1i(uniforms.qualityTier, mobileTier ? 0 : 1);
       gl.uniform3f(uniforms.cameraPos, camX, camY, camZ);
       gl.uniform3f(uniforms.cameraTarget, 0.0, 0.0, 0.0);
 
@@ -473,13 +614,18 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
       cancelAnimationFrame(frameId);
       resizeObserver.disconnect();
       canvas.removeEventListener('wheel', onWheel);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (wheelSyncTimerRef.current !== null) {
+        window.clearTimeout(wheelSyncTimerRef.current);
+        wheelSyncTimerRef.current = null;
+      }
       if (positionBuffer) gl.deleteBuffer(positionBuffer);
       if (vao) gl.deleteVertexArray(vao);
       gl.deleteProgram(program);
       gl.deleteShader(vs);
       gl.deleteShader(fs);
     };
-  }, []);
+  }, [syncCameraHud]);
 
   // PointerEvent 1-finger orbit & 2-finger pinch zoom
   const handlePointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
@@ -504,18 +650,21 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
         const sens = 0.0062;
         cameraRef.current.yaw -= dx * sens;
         cameraRef.current.pitch = clampPitch(cameraRef.current.pitch + dy * sens);
-        syncInclination(false);
+        dirtyRef.current = true;
+        syncCameraHud(false);
       } else if (pointersRef.current.size >= 2) {
         const pts = Array.from(pointersRef.current.values());
         const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
         if (pinchDistRef.current !== null && pinchDistRef.current > 10) {
           const ratio = pinchDistRef.current / Math.max(10, dist);
           cameraRef.current.distance = clampDistance(cameraRef.current.distance * ratio);
+          dirtyRef.current = true;
+          syncCameraHud(false);
         }
         pinchDistRef.current = dist;
       }
     },
-    [syncInclination],
+    [syncCameraHud],
   );
 
   const handlePointerEnd = useCallback(
@@ -525,10 +674,10 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
         pinchDistRef.current = null;
       }
       if (pointersRef.current.size === 0) {
-        syncInclination(true);
+        syncCameraHud(true);
       }
     },
-    [syncInclination],
+    [syncCameraHud],
   );
 
   // Live-substituted MathReveal cards backed by exact Rust/WASM telemetry
@@ -620,7 +769,10 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
       ],
       note: 'Enable Photon Paths to inspect the exact Boyer–Lindquist RK4 equatorial ray bundle and watch the prograde ring hug the horizon.',
       actions: [
-        { label: showPaths ? 'Hide Photon Paths' : 'Show Photon Paths', onApply: () => setShowPaths((v) => !v) },
+        {
+          label: showPaths ? 'Hide Photon Paths' : 'Show Photon Paths',
+          onApply: () => setShowPaths((v) => !v),
+        },
         { label: 'Einstein Ring', onApply: () => applyPreset('einstein-ring') },
       ],
     };
@@ -658,185 +810,280 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
 
   return (
     <div className="relative flex w-full h-full overflow-hidden bg-black">
-      {/* Main Interactive WebGL2 Stage */}
-      <div ref={stageRef} className="relative flex-1 min-w-0 h-full overflow-hidden">
-        <div
-          className="w-full h-full touch-none cursor-grab active:cursor-grabbing select-none"
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerEnd}
-          onPointerCancel={handlePointerEnd}
-        >
-          <canvas
-            ref={canvasRef}
-            className="w-full h-full block"
-            aria-label="Interactive relativistic Kerr black hole and pulsar gravitational lensing canvas"
-          />
-        </div>
-
-        {webglError && (
-          <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/90 p-6 text-center">
-            <div className="max-w-sm rounded-2xl border border-rose-500/40 bg-rose-950/30 p-5 text-sm text-rose-200">
-              {webglError}
-            </div>
-          </div>
-        )}
-
-        {/* Top HUD Bar */}
-        <header className="absolute top-0 left-0 right-0 z-20 flex items-center justify-between gap-2 p-2.5 sm:p-4 bg-gradient-to-b from-black/80 via-black/35 to-transparent pointer-events-none">
-          <div className="flex items-center gap-2 min-w-0 pointer-events-auto">
+      {/* Flex-column stage guarantees controls and header never cover the centered compact object */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        {/* Static Top HUD Header */}
+        <header className="z-20 flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-neutral-950/92 pt-[max(0.45rem,env(safe-area-inset-top))] pb-2 pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] sm:px-4 sm:py-2">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={onBack}
-              className="min-h-11 px-3 sm:px-4 flex items-center gap-1.5 rounded-xl bg-black/60 hover:bg-white/15 border border-white/15 text-neutral-200 hover:text-white text-xs sm:text-sm font-medium backdrop-blur-md transition-colors cursor-pointer shrink-0"
+              className="min-h-11 min-w-11 px-2.5 sm:px-3.5 flex items-center justify-center gap-1.5 rounded-xl bg-white/[0.05] hover:bg-white/12 border border-white/12 text-neutral-200 hover:text-white text-xs sm:text-sm font-medium transition-colors cursor-pointer shrink-0"
               aria-label="Back to Lab"
             >
               <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Back to Lab</span>
-              <span className="sm:hidden">Lab</span>
+              <span className="hidden sm:inline">Lab</span>
             </button>
 
-            <div className="hidden md:flex items-center gap-3 px-3.5 min-h-11 rounded-xl bg-black/60 border border-white/10 backdrop-blur-md text-[11px] font-mono text-neutral-200">
+            <h1 className="hidden md:inline text-sm font-bold tracking-tight text-white whitespace-nowrap">
+              {isNeutronStar ? 'Pulsar Lab' : 'Kerr Lab'}
+            </h1>
+
+            <div className="hidden min-[360px]:flex items-center gap-1.5 px-2.5 min-h-9 rounded-xl bg-black/50 border border-white/10 text-[10px] sm:text-[11px] font-mono text-neutral-200 tabular-nums overflow-hidden whitespace-nowrap">
               <span>
                 <span className="text-neutral-400">a*</span> {spin.toFixed(2)}
               </span>
-              <span className="text-white/20">|</span>
+              <span className="text-white/20">·</span>
               <span>
                 <span className="text-neutral-400">i</span> {inclinationDeg.toFixed(0)}°
               </span>
-              <span className="text-white/20">|</span>
-              <span>
+              <span className="hidden sm:inline text-white/20">·</span>
+              <span className="hidden sm:inline">
                 <span className="text-neutral-400">
-                  {isNeutronStar ? 'R_NS' : 'r_ISCO'}
+                  {isNeutronStar ? 'R_NS' : 'ISCO'}
                 </span>{' '}
                 {isNeutronStar ? '1.45' : telemetry.rIscoProRs.toFixed(2)}rₛ
+              </span>
+              <span className="hidden lg:inline text-white/20">·</span>
+              <span className="hidden lg:inline">
+                <span className="text-neutral-400">g⁴</span> {telemetry.beamingBoostG4.toFixed(2)}×
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 pointer-events-auto">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsPlaying((v) => !v)}
+              aria-label={isPlaying ? 'Pause simulation' : 'Play simulation'}
+              className="min-w-11 min-h-11 flex items-center justify-center rounded-xl bg-white/[0.05] hover:bg-white/12 border border-white/12 text-neutral-200 hover:text-white transition-colors cursor-pointer"
+            >
+              {isPlaying ? (
+                <Pause className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <Play className="w-4 h-4" aria-hidden="true" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetView}
+              aria-label="Reset camera view"
+              className="min-w-11 min-h-11 flex items-center justify-center rounded-xl bg-white/[0.05] hover:bg-white/12 border border-white/12 text-neutral-200 hover:text-white transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" aria-hidden="true" />
+            </button>
+
             <button
               type="button"
               onClick={() => setShowPaths((v) => !v)}
               aria-pressed={showPaths}
-              className={`min-h-11 px-3 sm:px-3.5 flex items-center gap-1.5 rounded-xl border text-xs sm:text-sm font-medium backdrop-blur-md transition-colors cursor-pointer ${
+              aria-label={showPaths ? 'Hide photon paths' : 'Show photon paths'}
+              className={`min-h-11 min-w-11 px-2.5 sm:px-3 flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
                 showPaths
                   ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
-                  : 'bg-black/60 hover:bg-white/15 border-white/15 text-neutral-200 hover:text-white'
+                  : 'bg-white/[0.05] hover:bg-white/12 border-white/12 text-neutral-200 hover:text-white'
               }`}
             >
               <Route className="w-4 h-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Photon Paths</span>
-              <span className="sm:hidden">Paths</span>
+              <span className="hidden sm:inline">Paths</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setIsMathOpen((v) => !v)}
+              onClick={handleToggleMath}
               aria-pressed={isMathOpen}
-              className={`min-h-11 px-3 sm:px-4 flex items-center gap-1.5 rounded-xl border text-xs sm:text-sm font-medium backdrop-blur-md transition-colors cursor-pointer ${
+              aria-label={isMathOpen ? 'Hide math panel' : 'Reveal math panel'}
+              className={`min-h-11 min-w-11 px-2.5 sm:px-3.5 flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
                 isMathOpen
                   ? 'bg-cyan-500/25 border-cyan-400/70 text-cyan-100'
-                  : 'bg-cyan-950/50 hover:bg-cyan-900/50 border-cyan-500/40 text-cyan-200'
+                  : 'bg-cyan-950/55 hover:bg-cyan-900/55 border-cyan-500/40 text-cyan-200'
               }`}
             >
               <Sigma className="w-4 h-4" aria-hidden="true" />
               <span className="hidden sm:inline">{isMathOpen ? 'Hide Math' : 'Reveal Math'}</span>
-              <span className="sm:hidden">Math</span>
             </button>
           </div>
         </header>
 
-        {/* Toggleable Equatorial RK4 Geodesic Overlay */}
-        {showPaths && (
-          <GeodesicOverlay
-            rays={equatorialRays}
-            spin={spin}
-            isNeutronStar={isNeutronStar}
-            telemetry={telemetry}
-            onClose={() => setShowPaths(false)}
-          />
-        )}
+        {/* Dedicated Unobstructed WebGL2 Canvas Stage */}
+        <div
+          ref={stageRef}
+          className="relative min-h-0 w-full flex-1 overflow-hidden bg-black"
+        >
+          <div
+            className="w-full h-full touch-none cursor-grab active:cursor-grabbing select-none"
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerEnd}
+            onPointerCancel={handlePointerEnd}
+          >
+            <canvas
+              ref={canvasRef}
+              className="w-full h-full block"
+              aria-label="Interactive relativistic Kerr black hole and pulsar gravitational lensing canvas"
+            />
+          </div>
 
-        {/* Bottom Collapsible Control Dock */}
-        <div className="absolute bottom-2.5 inset-x-2.5 sm:bottom-4 sm:inset-x-4 z-20 flex flex-col items-center pointer-events-none">
-          <div className="w-full max-w-4xl pointer-events-auto rounded-2xl bg-neutral-950/82 backdrop-blur-xl border border-white/12 shadow-[0_12px_40px_rgba(0,0,0,0.8)] overflow-hidden">
-            {/* Compact Header Row (always visible) */}
-            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 sm:px-3.5 sm:py-2">
-              <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                <button
-                  type="button"
-                  onClick={() => setIsControlsExpanded((v) => !v)}
-                  aria-expanded={isControlsExpanded}
-                  className="min-h-11 px-3 flex items-center gap-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-semibold text-white shrink-0 cursor-pointer"
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
-                  <span>Controls</span>
-                  {isControlsExpanded ? (
-                    <ChevronDown className="w-3.5 h-3.5 text-neutral-400" aria-hidden="true" />
-                  ) : (
-                    <ChevronUp className="w-3.5 h-3.5 text-neutral-400" aria-hidden="true" />
-                  )}
-                </button>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {PRESETS.map((preset) => {
-                    const active = activePresetId === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => applyPreset(preset.id)}
-                        className={`min-h-11 px-2.5 sm:px-3 rounded-xl border text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-cyan-500/20 border-cyan-400/55 text-cyan-100'
-                            : 'bg-white/[0.04] hover:bg-white/10 border-white/10 text-neutral-300'
-                        }`}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
-                </div>
+          {webglError && (
+            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/90 p-6 text-center">
+              <div className="max-w-sm rounded-2xl border border-rose-500/40 bg-rose-950/30 p-5 text-sm text-rose-200">
+                {webglError}
               </div>
+            </div>
+          )}
 
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setIsPlaying((v) => !v)}
-                  aria-label={isPlaying ? 'Pause simulation' : 'Play simulation'}
-                  className="min-w-11 min-h-11 flex items-center justify-center rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-neutral-200 hover:text-white transition-colors cursor-pointer"
-                >
-                  {isPlaying ? (
-                    <Pause className="w-4 h-4" aria-hidden="true" />
-                  ) : (
-                    <Play className="w-4 h-4" aria-hidden="true" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetView}
-                  aria-label="Reset camera view"
-                  className="min-w-11 min-h-11 flex items-center justify-center rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-neutral-200 hover:text-white transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="w-4 h-4" aria-hidden="true" />
-                </button>
+          {/* Toggleable Equatorial RK4 Geodesic Overlay */}
+          {showPaths && (
+            <GeodesicOverlay
+              rays={equatorialRays}
+              spin={spin}
+              isNeutronStar={isNeutronStar}
+              telemetry={telemetry}
+              onClose={() => setShowPaths(false)}
+            />
+          )}
+        </div>
+
+        {/* Non-Obscuring Static Bottom Control Dock */}
+        <footer className="z-20 shrink-0 border-t border-white/10 bg-neutral-950/94 backdrop-blur-xl pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] pt-1.5 sm:px-3.5 sm:pt-2">
+          {/* Top Dock Strip (always visible) */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <button
+                type="button"
+                onClick={handleToggleControls}
+                aria-expanded={isControlsExpanded}
+                className="min-h-11 px-2.5 sm:px-3 flex items-center gap-1.5 rounded-xl bg-white/[0.08] hover:bg-white/15 border border-white/12 text-xs font-semibold text-white shrink-0 cursor-pointer"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-300" aria-hidden="true" />
+                <span>Tune</span>
+                {isControlsExpanded ? (
+                  <ChevronDown className="w-3.5 h-3.5 text-neutral-400" aria-hidden="true" />
+                ) : (
+                  <ChevronUp className="w-3.5 h-3.5 text-neutral-400" aria-hidden="true" />
+                )}
+              </button>
+
+              <div className="flex items-center gap-1 shrink-0" role="group" aria-label="Discovery presets">
+                {PRESETS.map((preset) => {
+                  const active = activePresetId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => applyPreset(preset.id)}
+                      className={`min-h-11 px-2 sm:px-2.5 rounded-xl border text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-cyan-500/20 border-cyan-400/55 text-cyan-100'
+                          : 'bg-white/[0.04] hover:bg-white/10 border-white/10 text-neutral-300'
+                      }`}
+                    >
+                      <span className="sm:hidden">{preset.shortLabel}</span>
+                      <span className="hidden sm:inline">{preset.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Expanded Controls Drawer */}
+            {/* Desktop inline mode, toggles & sky pills (keeps desktop dock to 2 slim rows) */}
             {isControlsExpanded && (
-              <div className="border-t border-white/10 px-3 py-3 sm:px-4 space-y-3 max-h-[42dvh] overflow-y-auto">
-                {/* Compact Object + Toggles + Background */}
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
-                  <div className="sm:col-span-4 grid grid-cols-2 rounded-xl bg-black/50 p-1 border border-white/10">
+              <div className="hidden lg:flex items-center gap-2 shrink-0">
+                <div className="flex rounded-xl bg-black/55 p-0.5 border border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setObjectType(0);
+                      setActivePresetId(null);
+                    }}
+                    className={`min-h-9 px-2.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                      objectType === 0
+                        ? 'bg-cyan-500/25 text-cyan-100 border border-cyan-400/40'
+                        : 'text-neutral-400 hover:text-white border border-transparent'
+                    }`}
+                  >
+                    Black Hole
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setObjectType(1);
+                      setActivePresetId(null);
+                    }}
+                    className={`min-h-9 px-2.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                      objectType === 1
+                        ? 'bg-purple-500/25 text-purple-100 border border-purple-400/40'
+                        : 'text-neutral-400 hover:text-white border border-transparent'
+                    }`}
+                  >
+                    Pulsar
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowDisk((v) => !v)}
+                    aria-pressed={showDisk}
+                    className={`min-h-9 px-2.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                      showDisk
+                        ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                        : 'bg-white/[0.03] border-white/10 text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    Disk
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowJets((v) => !v)}
+                    aria-pressed={showJets}
+                    className={`min-h-9 px-2.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                      showJets
+                        ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                        : 'bg-white/[0.03] border-white/10 text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    Jets
+                  </button>
+                </div>
+
+                <div className="flex rounded-xl bg-black/55 p-0.5 border border-white/10" role="group" aria-label="Background sky map">
+                  {SKY_MODES.map((sky) => (
+                    <button
+                      key={sky.id}
+                      type="button"
+                      title={sky.label}
+                      aria-pressed={bgMode === sky.id}
+                      onClick={() => setBgMode(sky.id)}
+                      className={`min-h-9 px-2 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                        bgMode === sky.id
+                          ? 'bg-white/15 text-white border border-white/20'
+                          : 'text-neutral-400 hover:text-white border border-transparent'
+                      }`}
+                    >
+                      {sky.shortLabel}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Expanded Parameter Panel */}
+          {isControlsExpanded && (
+            <div className="mt-2 border-t border-white/10 pt-2 max-h-[38dvh] overflow-y-auto space-y-2 lg:overflow-visible">
+              {/* Mobile/tablet object toggles & sky pills (no blocking native select) */}
+              <div className="space-y-1.5 lg:hidden">
+                <div className="flex items-center gap-1.5">
+                  <div className="grid grid-cols-2 flex-1 rounded-xl bg-black/55 p-0.5 border border-white/10">
                     <button
                       type="button"
                       onClick={() => {
                         setObjectType(0);
                         setActivePresetId(null);
                       }}
-                      className={`min-h-11 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`min-h-10 px-2 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                         objectType === 0
                           ? 'bg-cyan-500/25 text-cyan-100 border border-cyan-400/40'
                           : 'text-neutral-400 hover:text-white border border-transparent'
@@ -850,7 +1097,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
                         setObjectType(1);
                         setActivePresetId(null);
                       }}
-                      className={`min-h-11 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`min-h-10 px-2 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                         objectType === 1
                           ? 'bg-purple-500/25 text-purple-100 border border-purple-400/40'
                           : 'text-neutral-400 hover:text-white border border-transparent'
@@ -860,136 +1107,152 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
                     </button>
                   </div>
 
-                  <div className="sm:col-span-4 flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowDisk((v) => !v)}
-                      aria-pressed={showDisk}
-                      className={`flex-1 min-h-11 px-2.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
-                        showDisk
-                          ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                          : 'bg-white/[0.03] border-white/10 text-neutral-400 hover:text-white'
-                      }`}
-                    >
-                      Accretion Disk
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowJets((v) => !v)}
-                      aria-pressed={showJets}
-                      className={`flex-1 min-h-11 px-2.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
-                        showJets
-                          ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
-                          : 'bg-white/[0.03] border-white/10 text-neutral-400 hover:text-white'
-                      }`}
-                    >
-                      Polar Jets
-                    </button>
-                  </div>
-
-                  <div className="sm:col-span-4">
-                    <label className="sr-only" htmlFor="kerr-bg-select">
-                      Background celestial map
-                    </label>
-                    <select
-                      id="kerr-bg-select"
-                      value={bgMode}
-                      onChange={(e) => setBgMode(Number(e.target.value))}
-                      className="w-full min-h-11 px-3 rounded-xl bg-neutral-900 border border-white/15 text-xs text-neutral-200 focus:outline-none focus:border-cyan-400"
-                    >
-                      <option value={0}>OBAFGKM Deep Starfield</option>
-                      <option value={1}>Celestial Grid (α, δ)</option>
-                      <option value={2}>Galactic Core Bulge</option>
-                      <option value={3}>Emission Nebula</option>
-                    </select>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowDisk((v) => !v)}
+                    aria-pressed={showDisk}
+                    className={`min-h-11 px-3 rounded-xl border text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
+                      showDisk
+                        ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                        : 'bg-white/[0.03] border-white/10 text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    Disk
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowJets((v) => !v)}
+                    aria-pressed={showJets}
+                    className={`min-h-11 px-3 rounded-xl border text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
+                      showJets
+                        ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                        : 'bg-white/[0.03] border-white/10 text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    Jets
+                  </button>
                 </div>
 
-                {/* Sliders */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-5 gap-y-2">
-                  <div>
-                    <div className="flex items-center justify-between text-[11px]">
-                      <label htmlFor="kerr-mass-slider" className="text-neutral-300 font-medium">
-                        Mass
-                      </label>
-                      <span className="font-mono text-cyan-300">
-                        {mass.toFixed(0)} M☉ · {telemetry.rsKm.toFixed(0)} km
-                      </span>
-                    </div>
-                    <input
-                      id="kerr-mass-slider"
-                      type="range"
-                      min={10}
-                      max={1000}
-                      step={1}
-                      value={mass}
-                      onChange={(e) => {
-                        setMass(Number(e.target.value));
-                        setActivePresetId(null);
-                      }}
-                      className="entangle-slider"
-                    />
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between text-[11px]">
-                      <label htmlFor="kerr-spin-slider" className="text-neutral-300 font-medium">
-                        Spin (a*)
-                      </label>
-                      <span className="font-mono text-purple-300">{spin.toFixed(2)}</span>
-                    </div>
-                    <input
-                      id="kerr-spin-slider"
-                      type="range"
-                      min={0}
-                      max={0.99}
-                      step={0.01}
-                      value={spin}
-                      onChange={(e) => {
-                        setSpin(Number(e.target.value));
-                        setActivePresetId(null);
-                      }}
-                      className="entangle-slider entangle-slider-purple"
-                    />
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between text-[11px]">
-                      <label htmlFor="kerr-disk-slider" className="text-neutral-300 font-medium">
-                        Disk Brightness
-                      </label>
-                      <span className="font-mono text-amber-300">{diskBrightness.toFixed(2)}</span>
-                    </div>
-                    <input
-                      id="kerr-disk-slider"
-                      type="range"
-                      min={0}
-                      max={2.5}
-                      step={0.05}
-                      value={diskBrightness}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        setDiskBrightness(v);
-                        if (v > 0.01 && !showDisk) setShowDisk(true);
-                      }}
-                      className="entangle-slider entangle-slider-amber"
-                    />
-                  </div>
-                </div>
-
-                {/* Compact Mobile Telemetry Footer */}
-                <div className="flex md:hidden items-center justify-between gap-2 pt-1 text-[10px] font-mono text-neutral-400 border-t border-white/5">
-                  <span>a* {spin.toFixed(2)}</span>
-                  <span>i {inclinationDeg.toFixed(0)}°</span>
-                  <span>
-                    {isNeutronStar ? 'R_NS 1.45rₛ' : `ISCO ${telemetry.rIscoProRs.toFixed(2)}rₛ`}
-                  </span>
-                  <span>g⁴ {telemetry.beamingBoostG4.toFixed(2)}×</span>
+                <div className="grid grid-cols-4 gap-1 rounded-xl bg-black/55 p-0.5 border border-white/10" role="group" aria-label="Background sky map">
+                  {SKY_MODES.map((sky) => (
+                    <button
+                      key={sky.id}
+                      type="button"
+                      title={sky.label}
+                      aria-pressed={bgMode === sky.id}
+                      onClick={() => setBgMode(sky.id)}
+                      className={`min-h-10 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                        bgMode === sky.id
+                          ? 'bg-white/15 text-white border border-white/20'
+                          : 'text-neutral-400 hover:text-white border border-transparent'
+                      }`}
+                    >
+                      {sky.shortLabel}
+                    </button>
+                  ))}
                 </div>
               </div>
-            )}
-          </div>
-        </div>
+
+              {/* 4 Unified Sliders (2×2 compact grid on mobile, 1×4 row on desktop) */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-1.5 lg:gap-x-4">
+                <div className="min-w-0">
+                  <div className="flex items-center justify-between gap-1 text-[11px]">
+                    <label htmlFor="kerr-mass-slider" className="text-neutral-300 font-medium truncate">
+                      Mass
+                    </label>
+                    <span className="font-mono text-cyan-300 tabular-nums whitespace-nowrap">
+                      {mass.toFixed(0)} M☉
+                      <span className="hidden sm:inline"> · {telemetry.rsKm.toFixed(0)} km</span>
+                    </span>
+                  </div>
+                  <input
+                    id="kerr-mass-slider"
+                    type="range"
+                    min={10}
+                    max={1000}
+                    step={1}
+                    value={mass}
+                    onChange={(e) => {
+                      setMass(Number(e.target.value));
+                      setActivePresetId(null);
+                    }}
+                    className="entangle-slider"
+                  />
+                </div>
+
+                <div className="min-w-0">
+                  <div className="flex items-center justify-between gap-1 text-[11px]">
+                    <label htmlFor="kerr-spin-slider" className="text-neutral-300 font-medium truncate">
+                      Spin (a*)
+                    </label>
+                    <span className="font-mono text-purple-300 tabular-nums whitespace-nowrap">
+                      {spin.toFixed(2)}
+                    </span>
+                  </div>
+                  <input
+                    id="kerr-spin-slider"
+                    type="range"
+                    min={0}
+                    max={0.99}
+                    step={0.01}
+                    value={spin}
+                    onChange={(e) => {
+                      setSpin(Number(e.target.value));
+                      setActivePresetId(null);
+                    }}
+                    className="entangle-slider entangle-slider-purple"
+                  />
+                </div>
+
+                <div className="min-w-0">
+                  <div className="flex items-center justify-between gap-1 text-[11px]">
+                    <label htmlFor="kerr-disk-slider" className="text-neutral-300 font-medium truncate">
+                      Disk Glow
+                    </label>
+                    <span className="font-mono text-amber-300 tabular-nums whitespace-nowrap">
+                      {diskBrightness.toFixed(2)}
+                    </span>
+                  </div>
+                  <input
+                    id="kerr-disk-slider"
+                    type="range"
+                    min={0}
+                    max={2.5}
+                    step={0.05}
+                    value={diskBrightness}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setDiskBrightness(v);
+                      if (v > 0.01 && !showDisk) setShowDisk(true);
+                    }}
+                    className="entangle-slider entangle-slider-amber"
+                  />
+                </div>
+
+                <div className="min-w-0">
+                  <div className="flex items-center justify-between gap-1 text-[11px]">
+                    <label htmlFor="kerr-distance-slider" className="text-neutral-300 font-medium truncate">
+                      Distance
+                    </label>
+                    <span className="font-mono text-emerald-300 tabular-nums whitespace-nowrap">
+                      {cameraDistance.toFixed(1)} rₛ
+                    </span>
+                  </div>
+                  <input
+                    id="kerr-distance-slider"
+                    type="range"
+                    min={MIN_CAMERA_DIST}
+                    max={MAX_CAMERA_DIST}
+                    step={0.5}
+                    value={cameraDistance}
+                    onChange={(e) => handleDistanceSlider(Number(e.target.value))}
+                    className="entangle-slider entangle-slider-emerald"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+        </footer>
       </div>
 
       {/* Non-Blocking Live Equation Split-Stage Panel */}
