@@ -1,25 +1,33 @@
 {
-  "name": "tmp-app",
+  "name": "entangle",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "lint": "oxlint",
+    "dev": "npm run build:wasm && vite",
+    "build:wasm": "wasm-pack build core-engine --target web --release --out-dir pkg",
+    "build": "npm run build:wasm && tsc -b && vite build",
+    "lint": "oxlint src tests",
+    "test:rust": "cargo test --manifest-path core-engine/Cargo.toml",
+    "test:ts": "node --test tests/*.test.ts",
+    "test": "npm run test:rust && npm run build:wasm && npm run test:ts",
+    "verify": "npm run test:rust && npm run build:wasm && tsc -b && npm run lint && vite build && npm run test:ts",
     "preview": "vite preview"
   },
   "dependencies": {
     "framer-motion": "^13.1.1",
+    "katex": "^0.18.4",
     "lucide-react": "^1.34.0",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "react-dom": "^19.2.8",
+    "react-katex": "^3.1.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
+    "@types/react-katex": "^3.0.4",
     "@vitejs/plugin-react": "^6.1.0",
     "autoprefixer": "^10.5.4",
     "oxlint": "^1.79.0",

@@ -23,6 +23,11 @@ dist-ssr
 *.sln
 *.sw?
 
-# Rust/Cargo
+# Rust/Cargo & WASM build output
 core-engine/target/
+core-engine/pkg/
 **/*.rs.bk
+
+# Worktrees and environment files
+.worktrees/
+.env*

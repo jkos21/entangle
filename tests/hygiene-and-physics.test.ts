@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  QuantumWaveSim,
+  compute_kerr_telemetry,
+  initSync,
+  quantum_visibility,
+  quantum_wkb_transmission,
+  trace_equatorial_rays,
+} from '../core-engine/pkg/core_engine.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const WASM_PATH = path.join(ROOT, 'core-engine', 'pkg', 'core_engine_bg.wasm');
+
+const FORBIDDEN_PATTERNS: RegExp[] = [
+  /arn:aws:[a-z0-9-]+:\d{0,12}:\d{12}:/i,
+  /\bZ[A-Z0-9]{13}\b/,
+  /\bs3:\/\/[a-z0-9.-]+-public-sites\b/i,
+  /\/Users\/[a-z0-9._-]+\//i,
+  /\]\(\.\.\/[^)]+\)/,
+  /managed\s+privately/i,
+  /"tmp-app"/,
+  /<title>tmp-app<\/title>/i,
+];
+
+function collectFiles(dir: string, out: string[] = []): string[] {
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      collectFiles(full, out);
+    } else if (/\.(ts|tsx|css|js|mjs|md|yml|yaml|html|json)$/i.test(entry.name)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+test('public hygiene: zero private infra identifiers or local paths in repo files', () => {
+  const candidates = [
+    path.join(ROOT, 'README.md'),
+    path.join(ROOT, 'ROADMAP.md'),
+    path.join(ROOT, 'AGENTS.md'),
+    path.join(ROOT, 'LICENSE'),
+    path.join(ROOT, 'index.html'),
+    path.join(ROOT, 'package.json'),
+    path.join(ROOT, 'vite.config.ts'),
+    ...collectFiles(path.join(ROOT, '.github')),
+    ...collectFiles(path.join(ROOT, 'src')),
+    ...collectFiles(path.join(ROOT, 'core-engine', 'src')),
+    ...collectFiles(path.join(ROOT, 'tests')).filter((p) => !p.endsWith('hygiene-and-physics.test.ts')),
+  ].filter((p) => fs.existsSync(p));
+
+  const violations: string[] = [];
+  for (const file of candidates) {
+    const content = fs.readFileSync(file, 'utf8');
+    const rel = path.relative(ROOT, file);
+    for (const pattern of FORBIDDEN_PATTERNS) {
+      if (pattern.test(content)) {
+        violations.push(`${rel} matched ${pattern}`);
+      }
+    }
+  }
+
+  assert.deepEqual(violations, [], `Hygiene violations found:\n${violations.join('\n')}`);
+});
+
+test('dist/index.html enforces strict CSP and has zero inline script bodies', () => {
+  const distHtmlPath = path.join(ROOT, 'dist', 'index.html');
+  assert.ok(fs.existsSync(distHtmlPath), 'dist/index.html must exist after vite build');
+  const html = fs.readFileSync(distHtmlPath, 'utf8');
+
+  assert.match(html, /<title>Entangle — Interactive Relativity &amp; Quantum Sandbox<\/title>/);
+  assert.match(html, /http-equiv="Content-Security-Policy"/);
+  assert.match(html, /script-src 'self' 'wasm-unsafe-eval'/);
+  assert.doesNotMatch(html, /https?:\/\/fonts\.(googleapis|gstatic)\.com/i);
+
+  const scriptTags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+  assert.ok(scriptTags.length >= 1, 'expected at least one external module script tag');
+  for (const [, attrs, body] of scriptTags) {
+    assert.match(attrs, /\bsrc=/i, `inline script without src is forbidden: <script ${attrs}>`);
+    assert.equal(body.trim(), '', `inline script body must be empty, got: ${body.trim().slice(0, 80)}`);
+  }
+
+  // Ensure Vite emitted all fonts as real self-hosted files (zero data:font/* URIs blocked by default-src 'self').
+  const assetsDir = path.join(ROOT, 'dist', 'assets');
+  for (const entry of fs.readdirSync(assetsDir)) {
+    if (entry.endsWith('.css')) {
+      const css = fs.readFileSync(path.join(assetsDir, entry), 'utf8');
+      assert.doesNotMatch(css, /data:font\//i, `inlined data:font URI found in ${entry}`);
+    }
+  }
+});
+
+test('WASM integration: Kerr exact metrics and Boyer-Lindquist RK4 ray bundle', () => {
+  const wasmBytes = fs.readFileSync(WASM_PATH);
+  const exports = initSync({ module: wasmBytes });
+  assert.ok(exports.memory instanceof WebAssembly.Memory);
+
+  const schw = compute_kerr_telemetry(100, 0, 90, false);
+  assert.equal(schw.length, 15);
+  assert.ok(Math.abs(schw[1] - 1.0) < 1e-6, 'Schwarzschild horizon should be 1.0 r_s');
+  assert.ok(Math.abs(schw[2] - 3.0) < 1e-6, 'Schwarzschild ISCO should be 3.0 r_s');
+  assert.ok(Math.abs(schw[4] - 1.5) < 1e-6, 'Schwarzschild photon sphere should be 1.5 r_s');
+  assert.ok(Math.abs(schw[6] - 1.5 * Math.sqrt(3)) < 1e-5, 'b_crit should be 3*sqrt(3)/2 r_s');
+
+  const kerr = compute_kerr_telemetry(100, 0.94, 84, false);
+  assert.ok(kerr[2] < 1.2 && kerr[2] > 0.95, `expected prograde ISCO ~1.01 r_s, got ${kerr[2]}`);
+  assert.ok(kerr[10] > kerr[11], 'approaching Doppler factor should exceed receding factor');
+  const expectedG4 = (kerr[10] * kerr[12]) ** 4;
+  assert.ok(
+    Math.abs(kerr[13] - expectedG4) < 1e-5,
+    `g^4 beaming boost (${kerr[13]}) should match (delta_app * g_grav)^4 (${expectedG4})`,
+  );
+  assert.ok(kerr[13] > 0.4 && kerr[13] < 20.0, `unexpected beaming boost ${kerr[13]}`);
+
+  const rays = trace_equatorial_rays(0.5, false, 20, 480);
+  let cursor = 0;
+  let count = 0;
+  while (cursor < rays.length) {
+    const pts = Math.round(rays[cursor + 2]);
+    assert.ok(pts >= 2, `ray ${count} should have >= 2 points`);
+    cursor += 3 + pts * 2;
+    count += 1;
+  }
+  assert.equal(count, 20);
+});
+
+test('WASM integration: QuantumWaveSim duality, detector sampling, and tunneling', () => {
+  const wasmBytes = fs.readFileSync(WASM_PATH);
+  const exports = initSync({ module: wasmBytes });
+
+  for (const eta of [0, 0.3, 0.6, 0.9, 1.0]) {
+    const v = quantum_visibility(eta);
+    assert.ok(Math.abs(v * v + eta * eta - 1.0) < 1e-5, `V^2 + D^2 != 1 at eta=${eta}`);
+  }
+
+  const t1 = quantum_wkb_transmission(1.2, 6, 0.78);
+  const t2 = quantum_wkb_transmission(1.8, 12, 0.78);
+  assert.ok(t2 < t1 && t1 > 0 && t1 < 1);
+
+  const sim = new QuantumWaveSim();
+  try {
+    assert.equal(sim.grid_width(), 224);
+    assert.equal(sim.grid_height(), 160);
+    sim.step(12, 0.0);
+
+    const tex = new Uint8Array(exports.memory.buffer, sim.texture_ptr(), sim.texture_len());
+    assert.equal(tex.length, 224 * 160 * 4);
+    assert.ok(tex.some((byte) => byte > 0), 'wavefield texture should contain nonzero data');
+
+    const hits = sim.sample_detector_hits(250);
+    assert.equal(hits.length, 250);
+    const hist = new Uint32Array(exports.memory.buffer, sim.histogram_ptr(), sim.histogram_len());
+    const sum = hist.reduce((a, b) => a + b, 0);
+    assert.equal(sum, 250);
+
+    sim.configure(2, 0.78, 9, 28, 1.35, 10);
+    sim.step(60, 0.0);
+    assert.ok(sim.reflected_prob() + sim.transmitted_prob() > 0.99);
+  } finally {
+    sim.free();
+  }
+});
