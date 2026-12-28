@@ -1,30 +1,58 @@
-# Entangle Roadmap: Future Experiments
+# Entangle Roadmap: Incubation, Launch & Future Experiments
 
-This roadmap details upcoming experiments designed to fulfill the core vision of "Entangle": illustrating the deepest concepts in General Relativity (GR) and Quantum Field Theory (QFT) through highly interactive, visually stunning WebAssembly sandboxes.
+> **Target Domain:** `https://entangle.kosterman.com` (static CDN hosting with cross-origin isolation headers for WebAssembly).
+> **Companion Specs:** [`MVP_SPEC.md`](./MVP_SPEC.md) (Product Vision, Gravitational Lensing & Double-Slit MVPs) and [`EXPERIMENT_UPGRADES_SPEC.md`](./EXPERIMENT_UPGRADES_SPEC.md) (3D Kerr Raymarching & Upgrade Specs).
 
-## 1. Special Relativity: Time Dilation & Length Contraction
-- **The Sandbox**: A high-speed spacecraft traveling past a stationary planet network, rendered in 3D.
-- **Controls**: A single slider for Velocity ($v$) as a fraction of the speed of light ($c$).
-- **The Visuals**: As the user pushes velocity towards $0.99c$, the entire starfield warps (relativistic aberration), the ship compresses along its axis of motion (Lorentz Contraction), and the ship's onboard clock visually ticks much slower compared to the planetary clocks. Colors shift blue forward and red backward (Relativistic Doppler Shift).
-- **The Math**: The Lorentz factor $\gamma = \frac{1}{\sqrt{1 - v^2/c^2}}$. The math overlay shows $\gamma$ skyrocket as $v \to c$, driving the math behind time dilation $t' = t \gamma$ and length contraction $L = L_0 / \gamma$.
+This roadmap tracks both the stabilization of **Entangle** for public release and upcoming physics sandboxes illustrating General Relativity (GR), Special Relativity (SR), Quantum Mechanics (QM), and Quantum Field Theory (QFT) via Rust/WebAssembly and WebGL2.
 
-## 2. Quantum Mechanics: Quantum Tunneling
-- **The Sandbox**: A 2D wave packet (representing a particle like an electron) traveling towards a potential energy barrier.
-- **Controls**: 
-  - Particle Energy ($E$)
-  - Barrier Height ($V$)
-  - Barrier Width ($a$)
-- **The Visuals**: In classical physics, if $E < V$, the particle simply bounces off. But here, the user sees the wave function partially reflect, but a faint, distinct wave "bleeds" through the barrier and continues on the other side.
-- **The Math**: Transmission probability $T \approx e^{-2\kappa a}$ where $\kappa = \frac{\sqrt{2m(V-E)}}{\hbar}$. The overlay dynamically updates the exponentially decaying transmission chance as the user widens the barrier.
+---
 
-## 3. Quantum Field Theory (QFT): The Casimir Effect (Vacuum Fluctuations)
-- **The Sandbox**: A close-up microscopic view of the quantum vacuum, rendered as a chaotic, bubbling foam of virtual particles popping in and out of existence (zero-point energy). Two parallel metal plates are suspended in the foam.
-- **Controls**: Plate Separation Distance ($d$).
-- **The Visuals**: The user can see that outside the plates, quantum fluctuations of all wavelengths exist. Between the plates, longer wavelengths are mathematically excluded. This creates an imbalance in radiation pressure, forcing the plates together.
-- **The Math**: The Casimir force $F = -\frac{\pi^2 \hbar c}{240 d^4} A$. The overlay shows how the force increases immensely with the inverse fourth power of the distance, demonstrating how "empty space" exerts real physical pressure.
+## Phase 0: Consolidation, Hygiene & Rust/WASM Pipeline
 
-## 4. General Relativity: Gravitational Waves
-- **The Sandbox**: A binary system of two supermassive black holes or neutron stars inspiraling towards each other, sitting on a 3D grid representing spacetime.
-- **Controls**: Mass of Object 1, Mass of Object 2, Orbital Distance.
-- **The Visuals**: As the objects orbit, they drag spacetime with them, causing ripples (gravitational waves) to radiate outwards across the grid at the speed of light. As they spiral closer (the "chirp"), the frequency and amplitude of the ripples increase violently until they merge into a single, ringing black hole.
-- **The Math**: The Quadrupole formula for gravitational wave strain $h$. The overlay charts the real-time strain amplitude, exactly mimicking the famous LIGO detection chirp signals.
+- [x] **0.1 Package Identity, CSP Hygiene & Architecture Contract**
+  - Removed inline `<script>` error overlay from `index.html`, renamed package to `entangle`, added MIT `LICENSE`, updated `README.md`, and replaced legacy CPU pixel-warping rules with root `AGENTS.md`.
+- [x] **0.2 Harvested WGSL Shader Integration**
+  - Ported relativistic geodesic, accretion-disk, polar-jet, and magnetized neutron-star/pulsar math from [`docs/references/blackhole-wgsl/`](./docs/references/blackhole-wgsl/README.md) into zero-dependency WebGL2 GLSL (`#version 300 es`).
+- [x] **0.3 Deterministic Rust/WASM + TypeScript CI**
+  - Unified `npm run verify` (`cargo test` + `wasm-pack build` + `tsc -b` + `oxlint` + `vite build` + `node --test`) and wired `.github/workflows/ci.yml` + `.github/dependabot.yml` (npm + Cargo).
+
+---
+
+## Phase 1: Flagship MVP Sandboxes
+
+- [x] **1.1 Relativistic Spacetime & Compact Objects (`?exp=kerr-lensing`)**
+  - Exact Rust/WASM Kerr horizon $r_+$, Bardeen–Press–Teukolsky $r_{\text{ISCO}}^\pm$, photon sphere $r_{\text{ph}}^\pm$, critical impact parameters $b_{\text{crit}}^\pm$, and 2D equatorial RK4 photon ray-bundle tracer overlay.
+  - WebGL2 `#version 300 es` volumetric accretion disk ($T_{\text{obs}} = g T_{\text{emit}}$, $I \propto g^4$), helical polar jets, Kerr Black Hole vs. Millisecond Pulsar switcher, spherical $(\alpha, \delta)$ grid background, PointerEvent orbit/pinch zoom, and live-substituted `MathReveal` panel.
+- [x] **1.2 Quantum Wave-Packet, Double-Slit & Tunneling (`?exp=quantum-wave`)**
+  - Real-time 2D Time-Dependent Schrödinger Equation (Visscher staggered-leapfrog FDTD in Rust/WASM) with two-channel density-matrix coupling for continuous which-path decoherence $\eta \in [0, 1]$ ($\mathcal{V}^2 + \mathcal{D}^2 = 1$).
+  - Modes for Double-Slit, Single-Slit Diffraction, and Quantum Tunneling ($E < V_0$), probability density $|\psi|^2$ vs. complex phase $\arg\psi$ views, and Born-rule single-quantum detector screen + histogram.
+
+---
+
+## Phase 2: Deployment, Verification & Public Launch
+
+- [ ] **2.1 Static CDN Deployment & Cross-Origin Isolation**
+  - Deploy static bundle with `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`, strict CSP (`script-src 'self' 'wasm-unsafe-eval'`), and `application/wasm` MIME type + Brotli compression.
+  - Run thin keyless CI/CD deploy workflow (`.github/workflows/deploy.yml`) reading deploy targets solely from GitHub Actions secrets.
+- [ ] **2.2 Public Readiness Audit**
+  - Complete full-history secret & hygiene scan, verify CI green, confirm live HTTPS + CSP compliance, and publish repository.
+
+---
+
+## Phase 3: Upcoming Physics Sandboxes
+
+### 1. Entangled Spins & Bell's Inequality (CHSH Game)
+- **The Sandbox:** Two spin-$\frac{1}{2}$ particles emitted in the singlet state $|\Psi^-\rangle$ to Alice and Bob's rotatable Stern–Gerlach analyzers.
+- **The Math:** Quantum correlation $E(\theta_a, \theta_b) = -\cos(\theta_a - \theta_b)$ and CHSH parameter $S = 2\sqrt{2} > 2$ violating local hidden-variable bounds.
+
+### 2. Special Relativity: Time Dilation & Length Contraction
+- **The Sandbox:** A relativistic spacecraft traveling past a stationary planet network with velocity $v/c \to 0.99$.
+- **The Math:** Lorentz factor $\gamma = (1 - v^2/c^2)^{-1/2}$, relativistic aberration, Doppler shift, time dilation $t' = t\gamma$, and length contraction $L = L_0 / \gamma$.
+
+### 3. Quantum Field Theory (QFT): The Casimir Effect
+- **The Sandbox:** Parallel conducting plates suspended in a quantized vacuum fluctuation field with variable separation $d$.
+- **The Math:** Attractive radiation-pressure imbalance $F = -\frac{\pi^2 \hbar c}{240 d^4} A$.
+
+### 4. General Relativity: Gravitational Waves
+- **The Sandbox:** Inspiraling binary compact objects warping a live 3D spacetime lattice toward merger and ringdown.
+- **The Math:** Quadrupole strain amplitude $h$ and live LIGO-style chirp waveform.
