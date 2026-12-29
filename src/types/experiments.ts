@@ -95,12 +95,56 @@ export interface MathPresetAction {
   onApply: () => void;
 }
 
+export interface SymbolGuideItem {
+  symbol: string;
+  meaning: string;
+}
+
+export interface VisualLegendItem {
+  swatch: string;
+  label: string;
+  meaning: string;
+}
+
+export interface IntuitionCardSpec {
+  id: string;
+  accent: MathAccent;
+  title: string;
+  whatYouSee: string;
+  whyItMatters: string;
+  realWorld: string;
+  legend?: VisualLegendItem[];
+  actions?: MathPresetAction[];
+}
+
+export interface MissionStepSpec {
+  id: string;
+  title: string;
+  prompt: string;
+  aha: string;
+  isComplete: boolean;
+  autoApplyLabel: string;
+  onAutoApply: () => void;
+}
+
+export interface AnatomyCalloutSpec {
+  id: string;
+  xPct: number;
+  yPct: number;
+  align?: 'left' | 'center' | 'right';
+  placement?: 'above' | 'below';
+  accent: MathAccent;
+  title: string;
+  detail: string;
+}
+
 export interface MathCardSpec {
   id: string;
   accent: MathAccent;
   title: string;
   summary: string;
   latex: string;
+  symbolGuide?: SymbolGuideItem[];
   liveRows: MathLiveRow[];
   note?: string;
   actions?: MathPresetAction[];

@@ -9,10 +9,14 @@ import {
   Sigma,
   SlidersHorizontal,
   Sparkles,
+  Tag,
   Trash2,
   Zap,
 } from 'lucide-react';
 import MathReveal from './MathReveal';
+import HudMetricChip from './HudMetricChip';
+import LabStageGuide from './LabStageGuide';
+import AnatomyOverlay from './AnatomyOverlay';
 import { bellFragmentShaderSource, bellVertexShaderSource } from './shaders/bellStage';
 import {
   BellChshSim,
@@ -22,7 +26,13 @@ import {
   getBellEmpiricalStats,
   getBellTelemetry,
 } from '../physics/wasmEngine';
-import type { BellEmpiricalStats, MathCardSpec } from '../types/experiments';
+import type {
+  AnatomyCalloutSpec,
+  BellEmpiricalStats,
+  IntuitionCardSpec,
+  MathCardSpec,
+  MissionStepSpec,
+} from '../types/experiments';
 
 export interface BellInequalityLabProps {
   onBack: () => void;
@@ -289,6 +299,7 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
   const [rate, setRate] = useState<EmissionRateId>(startPreset.rate);
   const [activePreset, setActivePreset] = useState<string | null>(startPreset.id);
   const [isPlaying, setIsPlaying] = useState<boolean>(() => !prefersReducedMotion());
+  const [showLabels, setShowLabels] = useState<boolean>(false);
   const [isMathOpen, setIsMathOpen] = useState<boolean>(false);
   const [isMobileControlsOpen, setIsMobileControlsOpen] = useState<boolean>(false);
   const [wasmReady, setWasmReady] = useState<boolean>(false);
@@ -699,6 +710,11 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
           },
         ],
         note: 'At Δθ = 0° (anti-aligned), a pure singlet yields 100% opposite outcomes even across light-years.',
+        symbolGuide: [
+          { symbol: 'E(θ_a, θ_b)', meaning: 'Match score from −1 (always opposite) to +1 (always identical).' },
+          { symbol: 'Δθ', meaning: 'Angle difference between Alice’s and Bob’s detector rings.' },
+          { symbol: 'p', meaning: 'Signal cleanliness (1 = pure entangled twins, 0 = pure static noise).' },
+        ],
         actions: [
           { label: 'Anti-Aligned (Δθ=0°)', onApply: () => applyPreset(PRESETS[2]) },
           { label: 'Max Violation Angles', onApply: () => applyPreset(PRESETS[0]) },
@@ -737,6 +753,12 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
               ? 'Bell inequality violated! No shared local instruction set λ can reproduce these joint statistics.'
               : 'Inside the classical bound (|S| ≤ 2). Try purity p = 1.0 and angles (0°, 90°, 45°, 135°).'
             : 'Classical LHV mode strictly enforces |S| ≤ 2.000 regardless of how many pairs you emit.',
+        symbolGuide: [
+          { symbol: '|S|', meaning: 'Combined CHSH score from all 4 angle pairs (classical limit = 2.00).' },
+          { symbol: '2√2 ≈ 2.83', meaning: 'Highest score quantum physics allows (Tsirelson’s bound).' },
+          { symbol: 'a, a′ / b, b′', meaning: 'Alice’s and Bob’s primary and backup detector angles.' },
+          { symbol: 'σ_S', meaning: 'Statistical wiggle room — shrinks as more pairs are measured.' },
+        ],
         actions: [
           { label: 'Quantum 2√2', onApply: () => applyPreset(PRESETS[0]) },
           { label: 'Classical LHV Test', onApply: () => applyPreset(PRESETS[1]) },
@@ -756,10 +778,182 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
           { label: 'Total measured pairs N', value: empirical.totalTrials.toLocaleString(), highlight: true },
         ],
         note: 'Below purity p = 1/√2 ≈ 0.707, isotropic noise restores a local hidden-variable explanation even for quantum states.',
+        symbolGuide: [
+          { symbol: 'P(A=+1)', meaning: 'Alice’s local odds of seeing Spin Up (always ~50/50!).' },
+          { symbol: 'p_crit', meaning: 'Noise tipping point (~71% clean) below which the quantum advantage fades.' },
+        ],
         actions: [{ label: 'Set p = 0.71 Threshold', onApply: () => applyPreset(PRESETS[3]) }],
       },
     ],
     [applyPreset, deltaAB, empirical, mode, purity, theory, violationSigma],
+  );
+
+  const intuitionCards: IntuitionCardSpec[] = useMemo(
+    () => [
+      {
+        id: 'b-int-cheatsheet',
+        accent: 'emerald',
+        title: 'The "Pre-Agreed Cheat-Sheet" Test',
+        whatYouSee:
+          'A glowing crystal fires pairs of linked particles left to Alice and right to Bob. Each detector randomly answers Up (+1) or Down (−1). Compare Quantum Entangled mode against Classical Cheat-Sheet mode.',
+        whyItMatters:
+          'Einstein wondered if twin particles secretly carried hidden instructions ("cheat sheets") decided at birth. Bell proved any cheat sheet — no matter how clever — can never score above |S| = 2.00. Real entangled pairs hit 2.83.',
+        realWorld:
+          'Experiments closing the final loopholes won the 2022 Nobel Prize in Physics, confirming our universe isn’t secretly obeying local pre-written answers.',
+        legend: [
+          { swatch: 'bg-cyan-400', label: 'Alice (Left)', meaning: 'Rotates angles a and backup a′.' },
+          { swatch: 'bg-emerald-400', label: 'Bob (Right)', meaning: 'Rotates angles b and backup b′ (amber in Classical mode).' },
+          { swatch: 'bg-rose-400', label: 'Up / Down Horns', meaning: 'Green = +1 (Up), Red = −1 (Down) flashes on arrival.' },
+        ],
+        actions: [
+          { label: 'Quantum 2.83', onApply: () => applyPreset(PRESETS[0]) },
+          { label: 'Classical ≤ 2.00', onApply: () => applyPreset(PRESETS[1]) },
+        ],
+      },
+      {
+        id: 'b-int-four-angles',
+        accent: 'amber',
+        title: 'Why Are There 4 Angles (a, a′, b, b′)?',
+        whatYouSee:
+          'Each station actually flips between two detector settings: Alice uses primary (a) or dashed backup (a′), and Bob uses (b) or (b′).',
+        whyItMatters:
+          'If you only test one matching angle (Δθ = 0°), a simple cheat sheet ("always do the opposite of your twin") can fake quantum results. Staggering angles by 45° creates a math trap no cheat sheet can survive.',
+        realWorld:
+          'The optimal magic angles (0°, 90°, 45°, 135°) maximize the gap between quantum cosine curves and classical straight-line limits.',
+        actions: [
+          { label: 'Same Angle (Δθ=0°)', onApply: () => applyPreset(PRESETS[2]) },
+        ],
+      },
+      {
+        id: 'b-int-no-ftl',
+        accent: 'cyan',
+        title: 'Why You Still Can’t Text Faster Than Light',
+        whatYouSee:
+          'Watch Alice’s local outcome stats inside Live Math: even while |S| smashes past 2.00, Alice sees 50% Up and 50% Down completely at random — no matter how Bob spins his ring.',
+        whyItMatters:
+          'The spooky link only appears later when Alice and Bob call each other and compare notebooks. Neither side can steer the other’s coin flips to send Morse code.',
+        realWorld:
+          'Banks and governments use this exact rule for quantum encryption: any eavesdropper tampering with the beam immediately drops |S| below 2 and gets caught.',
+      },
+    ],
+    [applyPreset],
+  );
+
+  const narrator = useMemo(() => {
+    if (mode === 1) {
+      return {
+        headline: 'Classical Cheat-Sheet Mode',
+        text: 'Each pair carries pre-agreed hidden instructions (λ). No matter how you rotate Alice and Bob, the CHSH score |S| stays trapped at or below 2.00.',
+      };
+    }
+    if (purity <= 0.71) {
+      return {
+        headline: 'Noise Tipping Point',
+        text: `Signal cleanliness is ${(purity * 100).toFixed(0)}%. Below ~71%, random background noise masks entanglement and pulls |S| back inside the classical 2.00 ceiling.`,
+      };
+    }
+    if (deltaAB <= 3) {
+      return {
+        headline: 'Opposite Twins Matched',
+        text: 'Alice and Bob are pointing at the same angle (Δθ ≈ 0°). Every pure entangled pair lands on exact opposite results (+− or −+) even though each side looks random.',
+      };
+    }
+    if (theory.violates) {
+      const scoreText = empirical.totalTrials > 0 ? empirical.sAbsHat.toFixed(2) : theory.sAbs.toFixed(2);
+      return {
+        headline: 'Classical Limit Broken',
+        text: `Scoring |S| = ${scoreText} — past Bell’s 2.00 limit! No pre-agreed cheat sheet can reproduce these correlations between Alice and Bob.`,
+      };
+    }
+    return {
+      headline: 'Stagger Angles to Test Bell',
+      text: 'At your current angles, |S| stays at or below 2.00. Try offsetting Alice and Bob by 45° (Max Violation) to push quantum correlation up to 2.83.',
+    };
+  }, [deltaAB, empirical.sAbsHat, empirical.totalTrials, mode, purity, theory.sAbs, theory.violates]);
+
+  const missionSteps: MissionStepSpec[] = useMemo(
+    () => [
+      {
+        id: 'bell-twins',
+        title: 'Check Opposite Twins',
+        prompt: 'Set Alice and Bob to the same angle (Δθ = 0°) in Quantum mode with high cleanliness to watch pairs land opposite.',
+        aha: 'When aligned, every entangled pair flashes opposite signs (+− or −+) 100% of the time — yet each side alone is still a random coin flip.',
+        isComplete: mode === 0 && deltaAB <= 3 && purity >= 0.95,
+        autoApplyLabel: 'Align Rings',
+        onAutoApply: () => applyPreset(PRESETS[2]),
+      },
+      {
+        id: 'bell-lhv',
+        title: 'Test a Cheat-Sheet',
+        prompt: 'Switch to Classical Cheat-Sheet (λ) and measure at least 40 pairs to see where the |S| gauge stalls.',
+        aha: 'Even with ideal hidden instructions, the classical gauge hits a brick wall at 2.00 and can never break into the green zone.',
+        isComplete: mode === 1 && empirical.totalTrials >= 40,
+        autoApplyLabel: 'Run Classical Test',
+        onAutoApply: () => applyPreset(PRESETS[1]),
+      },
+      {
+        id: 'bell-violate',
+        title: 'Break the 2.00 Limit',
+        prompt: 'Switch back to Quantum Entangled with optimal angles (0°, 90°, 45°, 135°) and measure 80+ pairs until |Ŝ| passes 2.15.',
+        aha: 'You just beat Bell’s inequality! Nature creates stronger correlations than any pre-written local rulebook allows.',
+        isComplete: mode === 0 && theory.violates && empirical.totalTrials >= 80 && empirical.sAbsHat > 2.15,
+        autoApplyLabel: 'Quantum Max 2.83',
+        onAutoApply: () => {
+          applyPreset(PRESETS[0]);
+          setRate('flood');
+        },
+      },
+    ],
+    [applyPreset, deltaAB, empirical.sAbsHat, empirical.totalTrials, mode, purity, theory.violates],
+  );
+
+  const anatomyCallouts: AnatomyCalloutSpec[] = useMemo(
+    () => [
+      {
+        id: 'bell-source',
+        xPct: 50,
+        yPct: 47,
+        placement: 'above',
+        align: 'center',
+        accent: mode === 0 ? 'emerald' : 'amber',
+        title: 'Entangled Pair Source',
+        detail:
+          mode === 0
+            ? 'Creates linked twin particles moving opposite ways.'
+            : 'Packs pre-agreed hidden answers (λ) into each pair.',
+      },
+      {
+        id: 'bell-alice',
+        xPct: 23,
+        yPct: 44,
+        placement: 'above',
+        align: 'center',
+        accent: 'cyan',
+        title: "Alice's Rotatable Detector",
+        detail: 'Drag to spin angle a; dashed line marks backup a′.',
+      },
+      {
+        id: 'bell-bob',
+        xPct: 73,
+        yPct: 66,
+        placement: 'below',
+        align: 'right',
+        accent: mode === 0 ? 'emerald' : 'amber',
+        title: "Bob's Rotatable Detector",
+        detail: 'Drag to spin angle b; dashed line marks backup b′.',
+      },
+      {
+        id: 'bell-horns',
+        xPct: 12,
+        yPct: 34,
+        placement: 'below',
+        align: 'left',
+        accent: 'rose',
+        title: 'Up (+1) / Down (−1) Horns',
+        detail: 'Green flashes Spin Up; red flashes Spin Down.',
+      },
+    ],
+    [mode],
   );
 
   const meterPercent = (val: number) => Math.min(100, Math.max(0, (val / 3.0) * 100));
@@ -791,11 +985,11 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
                       : 'border-amber-400/35 bg-amber-500/15 text-amber-200'
                   }`}
                 >
-                  {mode === 0 ? 'Quantum |Ψ⁻⟩' : 'Classical LHV'}
+                  {mode === 0 ? 'Quantum Entangled' : 'Classical Cheat-Sheet'}
                 </span>
               </div>
               <p className="hidden truncate text-[11px] text-neutral-400 md:block">
-                Drag Alice or Bob analyzer rings to rotate · Rust/WASM Monte Carlo + WebGL2
+                Drag Alice or Bob detector rings · prove entanglement beats pre-agreed answers
               </p>
             </div>
           </div>
@@ -852,6 +1046,21 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
 
             <button
               type="button"
+              onClick={() => setShowLabels((prev) => !prev)}
+              aria-pressed={showLabels}
+              aria-label={showLabels ? 'Hide canvas labels' : 'Show canvas labels'}
+              className={`flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors sm:px-3 ${
+                showLabels
+                  ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100'
+                  : 'border-white/15 bg-white/[0.04] text-neutral-200 hover:bg-white/10'
+              }`}
+            >
+              <Tag className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Labels</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setIsMathOpen((prev) => !prev)}
               aria-pressed={isMathOpen}
               className={`flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
@@ -861,10 +1070,18 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
               }`}
             >
               <Sigma className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Reveal Math</span>
+              <span className="hidden sm:inline">{isMathOpen ? 'Hide Guide' : 'Explain & Math'}</span>
             </button>
           </div>
         </header>
+
+        {/* Live Plain-English Narrator + 3-Step Mini-Missions */}
+        <LabStageGuide
+          accent={mode === 0 ? 'emerald' : 'amber'}
+          narratorHeadline={narrator.headline}
+          narratorText={narrator.text}
+          steps={missionSteps}
+        />
 
         {/* Interactive WebGL2 Optical Bench */}
         <div className="relative min-h-0 w-full flex-1 overflow-hidden bg-[#04070e]">
@@ -878,30 +1095,37 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
             aria-label="Interactive Bell inequality optical bench with Alice and Bob rotatable Stern-Gerlach analyzers"
           />
 
-          {/* Station labels */}
-          <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex flex-wrap items-center gap-1.5">
-            <span className="rounded-lg border border-cyan-400/35 bg-neutral-950/75 px-2 py-1 font-mono text-[10px] text-cyan-200 backdrop-blur-md sm:text-[11px]">
-              Alice a={aDeg}° · a′={aPrimeDeg}°
-            </span>
-            <span
-              className={`rounded-lg border px-2 py-1 font-mono text-[10px] backdrop-blur-md sm:text-[11px] ${
-                mode === 0
-                  ? 'border-emerald-400/35 bg-neutral-950/75 text-emerald-200'
-                  : 'border-amber-400/35 bg-neutral-950/75 text-amber-200'
-              }`}
-            >
-              Bob b={bDeg}° · b′={bPrimeDeg}°
-            </span>
-            <span className="hidden rounded-lg border border-white/12 bg-neutral-950/70 px-2 py-1 font-mono text-[10px] text-neutral-200 backdrop-blur-md sm:inline-flex sm:text-[11px]">
-              Δθ={deltaAB}° · p={purity.toFixed(2)}
-            </span>
+          {/* Interactive Plain-English HUD Chips */}
+          <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex max-w-[calc(100%-235px)] flex-wrap items-center gap-1.5">
+            <HudMetricChip
+              label="Alice"
+              value={`a=${aDeg}° · a′=${aPrimeDeg}°`}
+              accent="cyan"
+              tooltip="Alice’s detector flips between primary angle (a) and backup angle (a′). Drag her ring to spin a."
+            />
+            <HudMetricChip
+              label="Bob"
+              value={`b=${bDeg}° · b′=${bPrimeDeg}°`}
+              accent={mode === 0 ? 'emerald' : 'amber'}
+              tooltip="Bob’s detector flips between primary angle (b) and backup angle (b′). Drag his ring to spin b."
+            />
+            <HudMetricChip
+              label="Angle Gap"
+              value={`Δθ=${deltaAB}° · ${(purity * 100).toFixed(0)}% clean`}
+              className="hidden sm:inline-flex"
+              tooltip="Difference between Alice’s and Bob’s angles, plus signal cleanliness p (below 71% noise washes out Bell violation)."
+            />
             {lastOutcome && (
-              <span className="rounded-lg border border-white/15 bg-neutral-950/80 px-2 py-1 font-mono text-[10px] text-white backdrop-blur-md">
-                {settingLabels[lastOutcome.setting]}: A{lastOutcome.a > 0 ? '↑' : '↓'} B
-                {lastOutcome.b > 0 ? '↑' : '↓'}
-              </span>
+              <HudMetricChip
+                label={settingLabels[lastOutcome.setting]}
+                value={`A${lastOutcome.a > 0 ? '↑' : '↓'} B${lastOutcome.b > 0 ? '↑' : '↓'}`}
+                tooltip="Most recent measured twin pair showing which angle combo ran and whether each side saw Up (↑) or Down (↓)."
+              />
             )}
           </div>
+
+          {/* Toggleable On-Canvas Anatomy Labels (disabled by default) */}
+          <AnatomyOverlay isOpen={showLabels} callouts={anatomyCallouts} />
 
           {/* CHSH Bell Scoreboard HUD */}
           <aside
@@ -910,7 +1134,7 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-[10px] font-mono uppercase tracking-wider text-neutral-400">
-                CHSH |S| Gauge
+                Entanglement Score |S|
               </span>
               <span
                 className={`rounded-md px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase ${
@@ -919,7 +1143,7 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
                     : 'bg-amber-500/20 text-amber-200'
                 }`}
               >
-                {theory.violates ? 'Non-Local' : 'Local ≤ 2'}
+                {theory.violates ? 'Breaks Classical (> 2)' : 'Classical Limit (≤ 2)'}
               </span>
             </div>
 
@@ -970,8 +1194,8 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
               </div>
               <div className="flex justify-between font-mono text-[9px] text-neutral-400">
                 <span>0</span>
-                <span className="text-amber-300">2.00 Bell</span>
-                <span className="text-emerald-200">2√2</span>
+                <span className="text-amber-300">2.00 Classical</span>
+                <span className="text-emerald-200">2.83 Quantum</span>
               </div>
             </div>
 
@@ -1035,7 +1259,7 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
             >
               <span className="flex items-center gap-2">
                 <SlidersHorizontal className="h-4 w-4 text-emerald-300" aria-hidden="true" />
-                Controls · {mode === 0 ? 'Quantum' : 'Classical LHV'}
+                Controls · {mode === 0 ? 'Quantum Entangled' : 'Classical Cheat-Sheet'}
               </span>
               {isMobileControlsOpen ? (
                 <ChevronDown className="h-4 w-4 text-neutral-400" aria-hidden="true" />
@@ -1094,7 +1318,7 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
                       : 'border-white/10 bg-white/[0.03] text-neutral-300'
                   }`}
                 >
-                  Quantum Singlet
+                  Quantum Entangled
                 </button>
                 <button
                   type="button"
@@ -1108,7 +1332,7 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
                       : 'border-white/10 bg-white/[0.03] text-neutral-300'
                   }`}
                 >
-                  Classical LHV
+                  Classical Cheat-Sheet
                 </button>
               </div>
 
@@ -1175,7 +1399,7 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
               <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/20 px-3 py-2">
                 <div className="flex justify-between text-[11px]">
                   <label htmlFor="bell-p-mob" className="text-emerald-200">
-                    Entanglement Purity p
+                    Signal Cleanliness (p)
                   </label>
                   <span className="font-mono text-white">{purity.toFixed(2)}</span>
                 </div>
@@ -1215,7 +1439,7 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
                     : 'border-white/10 bg-white/[0.03] text-neutral-300 hover:bg-white/10 hover:text-white'
                 }`}
               >
-                Quantum Singlet |Ψ⁻⟩
+                Quantum Entangled (|Ψ⁻⟩)
               </button>
               <button
                 type="button"
@@ -1230,7 +1454,7 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
                     : 'border-white/10 bg-white/[0.03] text-neutral-300 hover:bg-white/10 hover:text-white'
                 }`}
               >
-                Local Hidden Variable λ
+                Classical Cheat-Sheet (λ)
               </button>
             </div>
 
@@ -1295,7 +1519,7 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
           <div className="grid grid-cols-5 gap-2.5">
             <div className="min-w-0 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5">
               <div className="flex items-center justify-between text-[11px]">
-                <label htmlFor="bell-a" className="text-cyan-200">Alice a</label>
+                <label htmlFor="bell-a" className="text-cyan-200">Alice Angle a</label>
                 <span className="font-mono text-white tabular-nums">{aDeg}°</span>
               </div>
               <input
@@ -1316,7 +1540,7 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
 
             <div className="min-w-0 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5">
               <div className="flex items-center justify-between text-[11px]">
-                <label htmlFor="bell-ap" className="text-neutral-300">Alice a′</label>
+                <label htmlFor="bell-ap" className="text-neutral-300">Alice Backup a′</label>
                 <span className="font-mono text-white tabular-nums">{aPrimeDeg}°</span>
               </div>
               <input
@@ -1337,7 +1561,7 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
 
             <div className="min-w-0 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5">
               <div className="flex items-center justify-between text-[11px]">
-                <label htmlFor="bell-b" className="text-emerald-200">Bob b</label>
+                <label htmlFor="bell-b" className="text-emerald-200">Bob Angle b</label>
                 <span className="font-mono text-white tabular-nums">{bDeg}°</span>
               </div>
               <input
@@ -1358,7 +1582,7 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
 
             <div className="min-w-0 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5">
               <div className="flex items-center justify-between text-[11px]">
-                <label htmlFor="bell-bp" className="text-neutral-300">Bob b′</label>
+                <label htmlFor="bell-bp" className="text-neutral-300">Bob Backup b′</label>
                 <span className="font-mono text-white tabular-nums">{bPrimeDeg}°</span>
               </div>
               <input
@@ -1379,7 +1603,7 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
 
             <div className="min-w-0 rounded-xl border border-emerald-500/30 bg-emerald-950/25 px-3 py-1.5">
               <div className="flex items-center justify-between text-[11px]">
-                <label htmlFor="bell-p" className="font-semibold text-emerald-200">Purity p</label>
+                <label htmlFor="bell-p" className="font-semibold text-emerald-200">Cleanliness (p)</label>
                 <span className="font-mono font-bold text-white tabular-nums">
                   {purity.toFixed(2)}
                 </span>
@@ -1406,8 +1630,9 @@ const BellInequalityLab: React.FC<BellInequalityLabProps> = ({ onBack, initialPr
       <MathReveal
         isOpen={isMathOpen}
         onClose={() => setIsMathOpen(false)}
-        title="Bell's Inequality & CHSH"
-        subtitle="Live correlation & Monte Carlo statistics from Rust/WASM"
+        title="Entanglement & Bell Guide"
+        subtitle="Plain-English intuition & live Rust/WASM statistics"
+        intuitionCards={intuitionCards}
         cards={mathCards}
       />
     </div>

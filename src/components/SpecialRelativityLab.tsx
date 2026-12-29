@@ -10,8 +10,12 @@ import {
   Sigma,
   SlidersHorizontal,
   Sparkles,
+  Tag,
 } from 'lucide-react';
 import MathReveal from './MathReveal';
+import HudMetricChip from './HudMetricChip';
+import LabStageGuide from './LabStageGuide';
+import AnatomyOverlay from './AnatomyOverlay';
 import {
   relativityFragmentShaderSource,
   relativityVertexShaderSource,
@@ -23,7 +27,12 @@ import {
   getSrTelemetry,
   getTwinMissionState,
 } from '../physics/wasmEngine';
-import type { MathCardSpec } from '../types/experiments';
+import type {
+  AnatomyCalloutSpec,
+  IntuitionCardSpec,
+  MathCardSpec,
+  MissionStepSpec,
+} from '../types/experiments';
 
 export interface SpecialRelativityLabProps {
   onBack: () => void;
@@ -269,6 +278,7 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
   const [showMinkowski, setShowMinkowski] = useState<boolean>(startPreset.showMinkowski);
   const [activePreset, setActivePreset] = useState<string | null>(startPreset.id);
   const [isPlaying, setIsPlaying] = useState<boolean>(() => !prefersReducedMotion());
+  const [showLabels, setShowLabels] = useState<boolean>(false);
   const [isMathOpen, setIsMathOpen] = useState<boolean>(false);
   const [isMobileControlsOpen, setIsMobileControlsOpen] = useState<boolean>(false);
   const [wasmReady, setWasmReady] = useState<boolean>(false);
@@ -525,6 +535,12 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
         note: twinMode
           ? `Full round trip to ${restLength.toFixed(1)} ly: Earth ages ${twinState.totalEarth.toFixed(2)} yr while Ship ages ${twinState.totalShip.toFixed(2)} yr.`
           : 'Switch to Dual-Frame Split to compare the stretched zig-zag light clock in S against the vertical pulse in S′.',
+        symbolGuide: [
+          { symbol: 'β = v/c', meaning: 'Your ship’s speed as a fraction of light speed (0 to 0.995).' },
+          { symbol: 'γ', meaning: 'Time-slowdown & length-squish factor (grows rapidly near light speed).' },
+          { symbol: 'Δt / Δτ', meaning: 'Ground clock time vs. the slower ship clock time.' },
+          { symbol: 'η', meaning: 'Rapidity — smooth way physicists add near-light speeds.' },
+        ],
         actions: [
           { label: 'Starflight 0.90c', onApply: () => applyPreset(PRESETS[0]) },
           { label: 'Twin Paradox Trip', onApply: () => applyPreset(PRESETS[3]) },
@@ -548,6 +564,11 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
           },
         ],
         note: 'Try the Muon Survival preset (β = 0.994c) to see how γ ≈ 9.14 turns a nearly impossible transit into a routine arrival.',
+        symbolGuide: [
+          { symbol: 'L₀', meaning: 'Distance measured by someone sitting still on Earth.' },
+          { symbol: 'L = L₀/γ', meaning: 'Shorter distance seen by the speeding passenger.' },
+          { symbol: 'Δs²', meaning: 'Spacetime distance both observers surprisingly agree on.' },
+        ],
         actions: [{ label: 'Muon Survival (0.994c)', onApply: () => applyPreset(PRESETS[1]) }],
       },
       {
@@ -564,11 +585,190 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
           { label: '90° ring cone θ½ = arccos(β)', value: `${sr.headlightHalfAngleDeg.toFixed(1)}°` },
         ],
         note: 'The highlighted amber equator ring marks 90° in the rest frame—watch it collapse toward your nose as β approaches 1.',
+        symbolGuide: [
+          { symbol: 'θ′', meaning: 'Where a star appears to sit outside your cockpit window.' },
+          { symbol: 'D₊ / D₋', meaning: 'Frequency shift looking straight ahead (blue) vs. behind (red).' },
+          { symbol: 'θ½', meaning: 'Forward cone angle containing the entire front half of the sky.' },
+        ],
         actions: [{ label: 'Pilot Optical View', onApply: () => setViewMode(0) }],
       },
     ],
     [applyPreset, clockLag, displayCoordT, displayProperT, restLength, sr, twinMode, twinState],
   );
+
+  const intuitionCards: IntuitionCardSpec[] = useMemo(
+    () => [
+      {
+        id: 'sr-int-clock',
+        accent: 'amber',
+        title: 'The Bouncing Light-Clock Trick',
+        whatYouSee:
+          'In Side-by-Side Clocks, the glowing dot bouncing between two mirrors ticks straight up and down inside the ship — but traces a longer zig-zag path from the ground’s viewpoint.',
+        whyItMatters:
+          'Because the speed of light never changes for anyone, a longer diagonal bounce takes more time. So every moving clock genuinely ticks slower — not a broken watch, time itself stretches.',
+        realWorld:
+          'Every GPS satellite orbits fast enough that its atomic clocks tick slower by 7 microseconds/day (plus gravity shifting them faster by 45). Without Einstein’s math, maps would drift miles off course.',
+        legend: [
+          { swatch: 'bg-cyan-400', label: 'Ground Frame S', meaning: 'Sees a squished ship and a slower diagonal clock.' },
+          { swatch: 'bg-amber-400', label: 'Ship Frame S′', meaning: 'Sees a normal ship and squished pylons rushing past.' },
+        ],
+        actions: [
+          { label: 'Side-by-Side Clocks', onApply: () => { setTwinMode(false); setViewMode(1); setActivePreset(null); } },
+        ],
+      },
+      {
+        id: 'sr-int-muon',
+        accent: 'cyan',
+        title: 'Squished Distances & Cosmic-Ray Muons',
+        whatYouSee:
+          'Push ship speed toward 99.4% of light speed and watch the distance between pylons shrink by more than 9×.',
+        whyItMatters:
+          'Cosmic-ray particles called muons live only 2.2 microseconds — too short to cross Earth’s atmosphere. Yet they rain down on us constantly because from their view the trip is 9× shorter (and from ours their clock runs 9× slower).',
+        realWorld:
+          'Particle colliders like CERN regularly accelerate unstable particles so fast their lifetimes stretch thousands of times longer than at rest.',
+        actions: [
+          { label: 'Muon Survival (99.4% c)', onApply: () => applyPreset(PRESETS[1]) },
+        ],
+      },
+      {
+        id: 'sr-int-twin',
+        accent: 'purple',
+        title: 'Resolving the Twin Paradox',
+        whatYouSee:
+          'In Twin Paradox Trip, the traveling twin rockets out and turns around halfway to come home. Watch the green line on the Spacetime Map jump during turnaround.',
+        whyItMatters:
+          'Both twins see each other moving — so why does the traveler return younger? Because only the ship fires its engines to turn around, switching reference frames and breaking the symmetry.',
+        realWorld:
+          'Even airline pilots and astronauts age a tiny fraction of a second slower than friends on Earth — real-life time travel into the future.',
+        actions: [
+          { label: 'Fly Twin Round-Trip', onApply: () => applyPreset(PRESETS[3]) },
+        ],
+      },
+    ],
+    [applyPreset],
+  );
+
+  const narrator = useMemo(() => {
+    if (twinMode) {
+      return {
+        headline: 'Twin Paradox Round-Trip',
+        text: `Turning around breaks symmetry: Earth ages ${twinState.totalEarth.toFixed(1)} years while the traveling twin ages only ${twinState.totalShip.toFixed(1)} years (+${(twinState.totalEarth - twinState.totalShip).toFixed(1)} yr younger).`,
+      };
+    }
+    if (viewMode === 1) {
+      return {
+        headline: 'Side-by-Side Clocks',
+        text: `At ${(beta * 100).toFixed(1)}% of light speed, time slows ${sr.gamma.toFixed(2)}×. Top view: the ship shrinks. Bottom view: the ship feels normal while the track shrinks to ${sr.contractedLength.toFixed(1)}.`,
+      };
+    }
+    if (beta < 0.25) {
+      return {
+        headline: 'Everyday Speed',
+        text: 'Below 25% of light speed, stars stay evenly spread and clocks barely differ. Push Ship Speed past 85% to watch aberration bunch stars forward.',
+      };
+    }
+    return {
+      headline: 'Relativistic Headlight',
+      text: `At ${(beta * 100).toFixed(1)}% of light speed, time slows ${sr.gamma.toFixed(2)}×. Everything that used to be sideways now bunches inside a ${sr.headlightHalfAngleDeg.toFixed(0)}° forward cone and shifts bright blue.`,
+    };
+  }, [beta, sr.contractedLength, sr.gamma, sr.headlightHalfAngleDeg, twinMode, twinState.totalEarth, twinState.totalShip, viewMode]);
+
+  const missionSteps: MissionStepSpec[] = useMemo(
+    () => [
+      {
+        id: 'sr-headlight',
+        title: 'Build a Star Headlight',
+        prompt: 'Stay in Cockpit Star View and push Ship Speed to at least 90% of light speed (0.90c).',
+        aha: 'Stars don’t stretch backward like sci-fi warp lines — aberration actually pulls the whole sky forward into a blazing blue headlight.',
+        isComplete: !twinMode && viewMode === 0 && beta >= 0.9,
+        autoApplyLabel: 'Fly at 90% c',
+        onAutoApply: () => applyPreset(PRESETS[0]),
+      },
+      {
+        id: 'sr-muon',
+        title: 'Save a Cosmic Muon',
+        prompt: 'Open Side-by-Side Clocks and crank speed to 99%+ of light speed to compare muon survival odds.',
+        aha: 'At 99.4% c, time slows 9.1× and the track shrinks 9.1× — turning a near-zero survival odds trip into a routine landing.',
+        isComplete: !twinMode && viewMode === 1 && beta >= 0.99,
+        autoApplyLabel: 'Muon 99.4% c',
+        onAutoApply: () => applyPreset(PRESETS[1]),
+      },
+      {
+        id: 'sr-twin',
+        title: 'Reach Twin Turnaround',
+        prompt: 'Launch Twin Paradox Trip and scrub or play past 50% progress to watch the green "simultaneous Earth time" line swing upward.',
+        aha: 'The rocket’s turnaround breaks symmetry between the twins — locking in a real age gap when they reunite on Earth.',
+        isComplete: twinMode && twinProgress >= 0.5,
+        autoApplyLabel: 'Jump to Turnaround',
+        onAutoApply: () => {
+          applyPreset(PRESETS[3]);
+          clocksRef.current.twinProgress = 0.55;
+          setTwinProgress(0.55);
+        },
+      },
+    ],
+    [applyPreset, beta, twinMode, twinProgress, viewMode],
+  );
+
+  const anatomyCallouts: AnatomyCalloutSpec[] = useMemo(() => {
+    if (viewMode === 1) {
+      return [
+        {
+          id: 'sr-frame-s',
+          xPct: 50,
+          yPct: 26,
+          placement: 'below',
+          align: 'center',
+          accent: 'cyan',
+          title: 'Ground Frame S',
+          detail: 'Sees a squished ship and a slower diagonal light-clock.',
+        },
+        {
+          id: 'sr-frame-sp',
+          xPct: 50,
+          yPct: 74,
+          placement: 'above',
+          align: 'center',
+          accent: 'amber',
+          title: "Ship Frame S′",
+          detail: 'Ship looks normal; outside pylons rush past squished.',
+        },
+      ];
+    }
+
+    return [
+      {
+        id: 'sr-headlight',
+        xPct: 50,
+        yPct: 46,
+        placement: 'above',
+        align: 'center',
+        accent: 'cyan',
+        title: 'Forward Headlight Cone',
+        detail: 'Light bunches ahead and blueshifts brighter.',
+      },
+      {
+        id: 'sr-ring',
+        xPct: 34,
+        yPct: 64,
+        placement: 'below',
+        align: 'center',
+        accent: 'amber',
+        title: '90° Sideways Stars',
+        detail: 'Stars off your wings get swept forward toward your nose.',
+      },
+      {
+        id: 'sr-wake',
+        xPct: 78,
+        yPct: 70,
+        placement: 'above',
+        align: 'right',
+        accent: 'rose',
+        title: 'Dimmed Redshifted Wake',
+        detail: 'Rear stars stretch toward amber and fade out.',
+      },
+    ];
+  }, [viewMode]);
 
   const modeTab: 'optical' | 'split' | 'twin' = twinMode
     ? 'twin'
@@ -613,11 +813,11 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
                   Special Relativity
                 </h1>
                 <span className="hidden shrink-0 rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-200 sm:inline-flex">
-                  {twinMode ? 'Twin Round-Trip' : viewMode === 1 ? 'Dual Frame S / S′' : 'Pilot Optical'}
+                  {twinMode ? 'Twin Paradox Trip' : viewMode === 1 ? 'Side-by-Side Clocks' : 'Cockpit Star View'}
                 </span>
               </div>
               <p className="hidden truncate text-[11px] text-neutral-400 md:block">
-                Aberration, Doppler beaming, Lorentz contraction &amp; proper time · Rust/WASM + WebGL2
+                Watch light bend ahead, clocks slow down &amp; distances shrink near light speed
               </p>
             </div>
           </div>
@@ -651,7 +851,22 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
               }`}
             >
               <Compass className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden md:inline">Minkowski</span>
+              <span className="hidden md:inline">Spacetime Map</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowLabels((prev) => !prev)}
+              aria-pressed={showLabels}
+              aria-label={showLabels ? 'Hide canvas labels' : 'Show canvas labels'}
+              className={`flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors sm:px-3 ${
+                showLabels
+                  ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100'
+                  : 'border-white/15 bg-white/[0.04] text-neutral-200 hover:bg-white/10'
+              }`}
+            >
+              <Tag className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Labels</span>
             </button>
 
             <button
@@ -692,10 +907,18 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
               }`}
             >
               <Sigma className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Reveal Math</span>
+              <span className="hidden sm:inline">{isMathOpen ? 'Hide Guide' : 'Explain & Math'}</span>
             </button>
           </div>
         </header>
+
+        {/* Live Plain-English Narrator + 3-Step Mini-Missions */}
+        <LabStageGuide
+          accent="amber"
+          narratorHeadline={narrator.headline}
+          narratorText={narrator.text}
+          steps={missionSteps}
+        />
 
         {/* WebGL2 Relativistic Viewport */}
         <div className="relative min-h-0 w-full flex-1 overflow-hidden bg-[#03050a]">
@@ -709,33 +932,51 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
             }
           />
 
-          {/* Top-left Dual Chronometer & Telemetry HUD */}
-          <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex max-w-[calc(100%-200px)] flex-wrap items-center gap-1.5">
-            <span className="rounded-lg border border-amber-400/35 bg-neutral-950/78 px-2 py-1 font-mono text-[10px] font-semibold text-amber-200 tabular-nums backdrop-blur-md sm:text-[11px]">
-              β={effBeta.toFixed(3)}c · γ={sr.gamma.toFixed(2)}
-            </span>
-            <span className="rounded-lg border border-cyan-400/30 bg-neutral-950/78 px-2 py-1 font-mono text-[10px] text-cyan-200 tabular-nums backdrop-blur-md sm:text-[11px]">
-              t={displayCoordT.toFixed(1)} {twinMode ? 'yr' : 's'}
-            </span>
-            <span className="rounded-lg border border-emerald-400/30 bg-neutral-950/78 px-2 py-1 font-mono text-[10px] text-emerald-200 tabular-nums backdrop-blur-md sm:text-[11px]">
-              τ={displayProperT.toFixed(1)} {twinMode ? 'yr' : 's'}
-            </span>
-            <span className="hidden rounded-lg border border-white/12 bg-neutral-950/74 px-2 py-1 font-mono text-[10px] text-neutral-200 tabular-nums backdrop-blur-md md:inline-flex md:text-[11px]">
-              L={sr.contractedLength.toFixed(2)} / {restLength.toFixed(1)}
-            </span>
-            <span className="hidden rounded-lg border border-white/12 bg-neutral-950/74 px-2 py-1 font-mono text-[10px] text-sky-200 tabular-nums backdrop-blur-md lg:inline-flex lg:text-[11px]">
-              D₊={sr.dopplerForward.toFixed(2)}× · θ½={sr.headlightHalfAngleDeg.toFixed(1)}°
-            </span>
+          {/* Interactive Plain-English HUD Chips */}
+          <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex max-w-[calc(100%-205px)] flex-wrap items-center gap-1.5">
+            <HudMetricChip
+              label={`Speed ${(effBeta * 100).toFixed(1)}% c`}
+              value={`· Time ${sr.gamma.toFixed(2)}× slower`}
+              accent="amber"
+              tooltip="Fraction of the speed of light (β) and Lorentz time-slowdown factor (γ). At 90% c, time ticks 2.3× slower."
+            />
+            <HudMetricChip
+              label="Ground Clock"
+              value={`${displayCoordT.toFixed(1)} ${twinMode ? 'yr' : 's'}`}
+              accent="cyan"
+              tooltip="Elapsed time (t) measured by someone sitting still on Earth or the beacon track."
+            />
+            <HudMetricChip
+              label="Ship Clock"
+              value={`${displayProperT.toFixed(1)} ${twinMode ? 'yr' : 's'}`}
+              accent="emerald"
+              tooltip="Proper time (τ) felt by the astronaut on board — always ticks slower than the ground clock."
+            />
+            <HudMetricChip
+              label="Squished Distance"
+              value={`${sr.contractedLength.toFixed(1)} / ${restLength.toFixed(1)}`}
+              className="hidden md:inline-flex"
+              tooltip="How short the journey looks from the speeding ship (L = L₀/γ) compared to its rest length."
+            />
+            <HudMetricChip
+              label="Forward Cone"
+              value={`θ½=${sr.headlightHalfAngleDeg.toFixed(0)}°`}
+              className="hidden lg:inline-flex"
+              tooltip="Stars originally 90° out the side windows appear bunched forward inside this angle around your nose."
+            />
           </div>
+
+          {/* Toggleable On-Canvas Anatomy Labels (disabled by default) */}
+          <AnatomyOverlay isOpen={showLabels} callouts={anatomyCallouts} />
 
           {/* Dual-Frame labels when split view is active */}
           {viewMode === 1 && (
             <>
               <div className="pointer-events-none absolute top-11 left-3 z-10 rounded-md border border-cyan-400/30 bg-neutral-950/75 px-2 py-0.5 font-mono text-[10px] text-cyan-200">
-                Frame S · Beacon Network Rest (L₀ = {restLength.toFixed(1)}, ship shrunk ÷{sr.gamma.toFixed(2)})
+                Ground View (S) · Ship squished ÷{sr.gamma.toFixed(2)}
               </div>
               <div className="pointer-events-none absolute top-[calc(50%+10px)] left-3 z-10 rounded-md border border-amber-400/30 bg-neutral-950/75 px-2 py-0.5 font-mono text-[10px] text-amber-200">
-                Frame S′ · Ship Proper Frame (pylons shrunk to L = {sr.contractedLength.toFixed(2)})
+                Ship View (S′) · Track squished to {sr.contractedLength.toFixed(2)}
               </div>
             </>
           )}
@@ -803,7 +1044,7 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
             >
               <span className="flex items-center gap-2">
                 <SlidersHorizontal className="h-4 w-4 text-amber-300" aria-hidden="true" />
-                Controls · β={beta.toFixed(3)}c (γ={sr.gamma.toFixed(2)})
+                Controls · {(beta * 100).toFixed(1)}% c ({sr.gamma.toFixed(2)}× slower)
               </span>
               {isMobileControlsOpen ? (
                 <ChevronDown className="h-4 w-4 text-neutral-400" aria-hidden="true" />
@@ -835,8 +1076,8 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
               <div className="grid grid-cols-3 gap-1.5">
                 {(
                   [
-                    ['optical', 'Pilot View'],
-                    ['split', 'Dual Frame'],
+                    ['optical', 'Cockpit'],
+                    ['split', 'Clocks'],
                     ['twin', 'Twin Trip'],
                   ] as const
                 ).map(([id, label]) => (
@@ -858,9 +1099,9 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
               <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 px-3 py-2">
                 <div className="flex justify-between text-[11px]">
                   <label htmlFor="sr-beta-mob" className="text-amber-200">
-                    {twinMode ? 'Peak Velocity β_max' : 'Velocity β = v/c'}
+                    {twinMode ? 'Peak Speed (% of Light)' : 'Ship Speed (% of Light)'}
                   </label>
-                  <span className="font-mono text-white">{beta.toFixed(3)}c</span>
+                  <span className="font-mono text-white">{(beta * 100).toFixed(1)}% c</span>
                 </div>
                 <input
                   id="sr-beta-mob"
@@ -881,7 +1122,7 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
               <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
                 <div className="flex justify-between text-[11px]">
                   <label htmlFor="sr-len-mob" className="text-neutral-300">
-                    {twinMode ? 'Target Distance (ly)' : 'Rest Distance L₀ (ls)'}
+                    {twinMode ? 'Trip Distance (light-years)' : 'Trip Distance (light-sec)'}
                   </label>
                   <span className="font-mono text-white">{restLength.toFixed(1)}</span>
                 </div>
@@ -909,9 +1150,9 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
             <div className="flex items-center gap-1.5" role="group" aria-label="View mode">
               {(
                 [
-                  ['optical', 'Pilot Optical View'],
-                  ['split', "Dual-Frame Split (S / S')"],
-                  ['twin', 'Twin Round-Trip'],
+                  ['optical', 'Cockpit Star View'],
+                  ['split', 'Side-by-Side Clocks'],
+                  ['twin', 'Twin Paradox Trip'],
                 ] as const
               ).map(([id, label]) => (
                 <button
@@ -952,10 +1193,10 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
             <div className="min-w-0 rounded-xl border border-amber-500/30 bg-amber-950/25 px-3 py-1.5">
               <div className="flex items-center justify-between text-[11px]">
                 <label htmlFor="sr-beta" className="font-semibold text-amber-200">
-                  {twinMode ? 'Peak Velocity β_max' : 'Velocity β = v / c'}
+                  {twinMode ? 'Peak Ship Speed (% of Light)' : 'Ship Speed (% of Light)'}
                 </label>
                 <span className="font-mono font-bold text-white tabular-nums">
-                  {beta.toFixed(3)}c
+                  {(beta * 100).toFixed(1)}% c
                 </span>
               </div>
               <input
@@ -977,7 +1218,7 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
             <div className="min-w-0 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5">
               <div className="flex items-center justify-between text-[11px]">
                 <label htmlFor="sr-length" className="text-neutral-300">
-                  {twinMode ? 'Target Distance d (ly)' : 'Rest Distance L₀ (ls)'}
+                  {twinMode ? 'Trip Distance (light-years)' : 'Trip Distance (light-sec)'}
                 </label>
                 <span className="font-mono text-white tabular-nums">{restLength.toFixed(1)}</span>
               </div>
@@ -1001,7 +1242,7 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
               <div className="min-w-0 rounded-xl border border-emerald-500/30 bg-emerald-950/20 px-3 py-1.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <label htmlFor="sr-twin-prog" className="font-semibold text-emerald-200">
-                    Mission Progress
+                    Trip Progress
                   </label>
                   <span className="font-mono text-white tabular-nums">
                     {Math.round(twinProgress * 100)}%
@@ -1027,7 +1268,7 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
               <div className="min-w-0 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <label htmlFor="sr-tau" className="text-neutral-300">
-                    Proper Lifetime τ₀ (s)
+                    Particle Decay Timer (τ₀ s)
                   </label>
                   <span className="font-mono text-white tabular-nums">{lifetime.toFixed(1)}</span>
                 </div>
@@ -1054,8 +1295,9 @@ const SpecialRelativityLab: React.FC<SpecialRelativityLabProps> = ({
       <MathReveal
         isOpen={isMathOpen}
         onClose={() => setIsMathOpen(false)}
-        title="Special Relativity"
-        subtitle="Exact Lorentz kinematics from Rust/WASM"
+        title="Special Relativity Guide"
+        subtitle="Plain-English intuition & live Rust/WASM formulas"
+        intuitionCards={intuitionCards}
         cards={mathCards}
       />
     </div>

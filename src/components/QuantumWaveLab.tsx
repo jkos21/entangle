@@ -9,11 +9,15 @@ import {
   Sigma,
   SlidersHorizontal,
   Sparkles,
+  Tag,
   Trash2,
   Zap,
 } from 'lucide-react';
 import MathReveal from './MathReveal';
 import DetectorHistogram, { type DetectorHitPoint } from './DetectorHistogram';
+import HudMetricChip from './HudMetricChip';
+import LabStageGuide from './LabStageGuide';
+import AnatomyOverlay from './AnatomyOverlay';
 import {
   quantumFragmentShaderSource,
   quantumVertexShaderSource,
@@ -27,7 +31,12 @@ import {
   quantum_visibility,
   quantum_wkb_transmission,
 } from '../physics/wasmEngine';
-import type { MathCardSpec } from '../types/experiments';
+import type {
+  AnatomyCalloutSpec,
+  IntuitionCardSpec,
+  MathCardSpec,
+  MissionStepSpec,
+} from '../types/experiments';
 
 export interface QuantumWaveLabProps {
   onBack: () => void;
@@ -187,6 +196,7 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
   const [barrierThickness, setBarrierThickness] = useState<number>(startPreset.barrierThickness);
 
   const [isPlaying, setIsPlaying] = useState<boolean>(() => !prefersReducedMotion());
+  const [showLabels, setShowLabels] = useState<boolean>(false);
   const [isMathOpen, setIsMathOpen] = useState<boolean>(false);
   const [isMobileControlsOpen, setIsMobileControlsOpen] = useState<boolean>(false);
   const [wasmReady, setWasmReady] = useState<boolean>(false);
@@ -853,6 +863,12 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
           { label: 'Simulation time t', value: `${telemetry.simTime.toFixed(1)} arb.` },
         ],
         note: 'Increasing k₀ shortens the de Broglie wavelength λ, tightening interference fringe spacing and raising kinetic energy E.',
+        symbolGuide: [
+          { symbol: 'ψ', meaning: 'Quantum wave describing where a particle is likely to be found.' },
+          { symbol: 'k₀', meaning: 'Wave momentum — higher values mean more energy and tighter ripples.' },
+          { symbol: 'λ', meaning: 'Distance between two wave crests (shorter λ packs stripes closer).' },
+          { symbol: 'V(x,y)', meaning: 'Wall height / energy landscape that blocks or bends the wave.' },
+        ],
         actions: [
           {
             label: 'Full Interference (η=0)',
@@ -878,6 +894,12 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
           { label: 'V² + D²', value: `${dualitySum.toFixed(2)}`, highlight: true },
         ],
         note: 'Switch to Phase (arg ψ) view while sweeping η toward 1.0 to watch coherence wash out past the slits.',
+        symbolGuide: [
+          { symbol: 'η', meaning: 'How strongly a detector peeks at which slit the particle took (0 = off, 1 = full).' },
+          { symbol: 'V', meaning: 'Stripe sharpness / visibility (1 = crisp zebra stripes, 0 = flat piles).' },
+          { symbol: 'D', meaning: 'How confidently you can tell which slit was used.' },
+          { symbol: 'V² + D² = 1', meaning: 'Strict tradeoff: knowing the path kills the wave stripes.' },
+        ],
         actions: [
           {
             label: 'Full Interference (η=0)',
@@ -935,6 +957,12 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
           barrierRatio > 1.0
             ? 'Sub-barrier regime (V₀ > E): classical particles bounce completely, yet quantum probability leaks through exponentially.'
             : 'Over-barrier regime (V₀ ≤ E): the packet passes over the barrier with partial quantum reflection at the sharp step edges.',
+        symbolGuide: [
+          { symbol: 'V₀ / E', meaning: 'Wall height compared to the particle’s energy (>1 means taller than the particle).' },
+          { symbol: 'a', meaning: 'Thickness of the energy wall.' },
+          { symbol: 'κ', meaning: 'How rapidly the wave fades inside the wall.' },
+          { symbol: 'T_WKB', meaning: 'Estimated percentage of particles that ghost through the wall.' },
+        ],
         actions: [
           {
             label: 'Sub-Barrier Tunneling',
@@ -964,6 +992,259 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
     ],
   );
 
+  const intuitionCards: IntuitionCardSpec[] = useMemo(
+    () => [
+      {
+        id: 'q-int-both-doors',
+        accent: 'cyan',
+        title: 'One Particle, Two Doors at Once',
+        whatYouSee:
+          'A glowing wave pours through both slits at the same time and ripples out like water waves. Bright stripes appear where crests stack together; dark gaps appear where crests cancel troughs.',
+        whyItMatters:
+          'Even when you fire particles one single dot at a time onto the right-hand screen, each hit looks random — yet over hundreds of hits, they secretly rebuild the exact zebra-stripe wave pattern.',
+        realWorld:
+          'Physicists have done this with single electrons, photons, and even massive molecules — confirming matter itself behaves like a probability wave.',
+        legend: [
+          { swatch: 'bg-cyan-300', label: 'Bright Wave', meaning: 'High chance of detecting a particle here.' },
+          { swatch: 'bg-neutral-900 border border-white/35', label: 'Dark Stripe', meaning: 'Waves canceled out — particles rarely land here.' },
+          { swatch: 'bg-amber-300', label: 'Gold Dots', meaning: 'Individual single-particle impacts hitting the screen.' },
+        ],
+        actions: [
+          { label: "Load Young's Interference", onApply: () => applyPreset(PRESETS[0]) },
+        ],
+      },
+      {
+        id: 'q-int-peek',
+        accent: 'purple',
+        title: 'Why Peeking Erases the Stripes',
+        whatYouSee:
+          'Dragging Peek at Slits (η) toward 100% smoothly washes away the zebra stripes and leaves two ordinary smeared mounds — just like throwing marbles through two slots.',
+        whyItMatters:
+          'To know which slit the particle used, a detector has to interact with it. That information destroys the delicate phase alignment between the two paths, trading wave stripes for path certainty.',
+        realWorld:
+          'This exact fragility ("decoherence") is the #1 engineering hurdle keeping real quantum computers from losing their calculations.',
+        actions: [
+          { label: 'Partial Peek (60%)', onApply: () => applyPreset(PRESETS[2]) },
+          { label: 'Full Peek (100%)', onApply: () => applyPreset(PRESETS[1]) },
+        ],
+      },
+      {
+        id: 'q-int-tunnel',
+        accent: 'amber',
+        title: 'Ghosting Through Solid Walls',
+        whatYouSee:
+          'Switch to Tunneling and fire a pulse at a wall taller than its own energy (V₀/E > 1). Most of the wave bounces back — yet a faint ripple still leaks out the far side.',
+        whyItMatters:
+          'A tennis ball thrown softly at a concrete wall bounces back 100% of the time. A quantum wave doesn’t stop dead at the edge; it decays smoothly inside and survives if the wall is thin enough.',
+        realWorld:
+          'Quantum tunneling lets the Sun fuse hydrogen into helium and powers every modern SSD flash memory chip and scanning tunneling microscope.',
+        actions: [
+          { label: 'Try Sub-Barrier Tunneling', onApply: () => applyPreset(PRESETS[3]) },
+        ],
+      },
+    ],
+    [applyPreset],
+  );
+
+  const narrator = useMemo(() => {
+    if (mode === 2) {
+      if (barrierRatio > 1.0) {
+        return {
+          headline: 'Quantum Tunneling',
+          text: `The wall is ${barrierRatio.toFixed(2)}× taller than the particle’s energy — classically impossible to cross, yet ${(telemetry.transmittedProb * 100).toFixed(1)}% leaks through.`,
+        };
+      }
+      return {
+        headline: 'Low Energy Step',
+        text: `The particle has more energy than the wall (${barrierRatio.toFixed(2)}×), so most passes over — though sharp edges still reflect ${(telemetry.reflectedProb * 100).toFixed(1)}%.`,
+      };
+    }
+    if (mode === 1) {
+      return {
+        headline: 'Single Slit Diffraction',
+        text: 'With only one opening, waves fan outward into one wide bright hump. Narrow the slit to make the wave spread even wider.',
+      };
+    }
+    if (eta < 0.15) {
+      return {
+        headline: 'Wave Mode Active',
+        text: 'Not peeking at the slits — each particle travels through both openings at once, so random detector dots self-organize into bright & dark stripes.',
+      };
+    }
+    if (eta < 0.85) {
+      return {
+        headline: 'Partial Peeking',
+        text: `Peeking at ${(eta * 100).toFixed(0)}% leaks some path information, blurring the interference stripes down to ${(visibility * 100).toFixed(0)}% sharpness.`,
+      };
+    }
+    return {
+      headline: 'Particle Mode Collapsed',
+      text: 'Peeking 100% forces each particle to pick one slit. Interference stripes vanish completely into two normal marble-like piles.',
+    };
+  }, [barrierRatio, eta, mode, telemetry.reflectedProb, telemetry.transmittedProb, visibility]);
+
+  const missionSteps: MissionStepSpec[] = useMemo(
+    () => [
+      {
+        id: 'q-single-dots',
+        title: 'Spot Single Particles',
+        prompt: 'In Double Slit with Peek at 0%, set the hit rate to 2/s and watch individual dots land one by one.',
+        aha: 'Every single particle hits the detector at one tiny random point — never smeared out like a wave.',
+        isComplete: mode === 0 && eta <= 0.1 && detectionRate === 'slow' && totalHits >= 4,
+        autoApplyLabel: 'Slow 2/s Hits',
+        onAutoApply: () => {
+          setActivePreset(null);
+          setMode(0);
+          setEta(0);
+          setDetectionRate('slow');
+          setIsPlaying(true);
+          reconfigureSim(
+            0,
+            paramsRef.current.k0,
+            paramsRef.current.slitWidth,
+            paramsRef.current.slitSep,
+            paramsRef.current.barrierRatio,
+            paramsRef.current.barrierThickness,
+            0,
+          );
+        },
+      },
+      {
+        id: 'q-stripes',
+        title: 'Watch Dots Build Stripes',
+        prompt: 'Turn the hit rate up to 200/s and collect at least 250 hits while keeping Peek at 0%.',
+        aha: 'Hundreds of seemingly random single-particle dots lock into crisp zebra stripes predicted by wave interference.',
+        isComplete: mode === 0 && eta <= 0.15 && totalHits >= 250,
+        autoApplyLabel: 'Flood 200/s',
+        onAutoApply: () => {
+          setActivePreset(null);
+          if (mode !== 0 || eta > 0.15) {
+            setMode(0);
+            setEta(0);
+            reconfigureSim(
+              0,
+              paramsRef.current.k0,
+              paramsRef.current.slitWidth,
+              paramsRef.current.slitSep,
+              paramsRef.current.barrierRatio,
+              paramsRef.current.barrierThickness,
+              0,
+            );
+          }
+          setDetectionRate('flood');
+          setIsPlaying(true);
+        },
+      },
+      {
+        id: 'q-collapse',
+        title: 'Peek at the Slits',
+        prompt: 'Drag Peek at Slits (η) all the way to 1.00 and watch the right-hand detector pattern change.',
+        aha: 'Measuring which door the particle took instantly erases the interference stripes — wave behavior vanishes.',
+        isComplete: mode === 0 && eta >= 0.95,
+        autoApplyLabel: 'Peek 100%',
+        onAutoApply: () => {
+          if (mode !== 0) {
+            setMode(0);
+            reconfigureSim(
+              0,
+              paramsRef.current.k0,
+              paramsRef.current.slitWidth,
+              paramsRef.current.slitSep,
+              paramsRef.current.barrierRatio,
+              paramsRef.current.barrierThickness,
+              1.0,
+            );
+            setEta(1.0);
+          } else {
+            handleEtaChange(1.0);
+          }
+        },
+      },
+    ],
+    [detectionRate, eta, handleEtaChange, mode, reconfigureSim, totalHits],
+  );
+
+  const anatomyCallouts: AnatomyCalloutSpec[] = useMemo(() => {
+    const items: AnatomyCalloutSpec[] = [
+      {
+        id: 'q-emitter',
+        xPct: 12,
+        yPct: 50,
+        placement: 'below',
+        align: 'left',
+        accent: 'cyan',
+        title: 'Quantum Emitter',
+        detail: 'Launches waves moving left to right.',
+      },
+    ];
+
+    if (mode === 2) {
+      items.push(
+        {
+          id: 'q-wall',
+          xPct: 43,
+          yPct: 34,
+          placement: 'above',
+          align: 'center',
+          accent: 'amber',
+          title: 'Solid Energy Wall',
+          detail: 'Taller than the particle’s energy when V₀/E > 1.',
+        },
+        {
+          id: 'q-tunnel-wave',
+          xPct: 67,
+          yPct: 50,
+          placement: 'below',
+          align: 'center',
+          accent: 'emerald',
+          title: 'Ghosted Transmitted Wave',
+          detail: 'Small probability that leaked straight through the wall.',
+        },
+      );
+    } else {
+      items.push(
+        {
+          id: 'q-slits',
+          xPct: 29,
+          yPct: 34,
+          placement: 'above',
+          align: 'center',
+          accent: 'purple',
+          title: mode === 0 ? 'Double Slit Barrier' : 'Single Slit Barrier',
+          detail:
+            mode === 0
+              ? 'Splits the wave into two overlapping ripples.'
+              : 'Forces the wave through one narrow gap.',
+        },
+        {
+          id: 'q-fringes',
+          xPct: 56,
+          yPct: 54,
+          placement: 'below',
+          align: 'center',
+          accent: 'cyan',
+          title: mode === 0 ? 'Interference Stripes' : 'Diffraction Spread',
+          detail:
+            mode === 0
+              ? 'Bright = crests add; dark = crests cancel.'
+              : 'Narrow openings fan the wave wider.',
+        },
+        {
+          id: 'q-detector',
+          xPct: 77,
+          yPct: 72,
+          placement: 'above',
+          align: 'right',
+          accent: 'amber',
+          title: 'Detector & Hit Graph',
+          detail: 'Tallies single particle dots into a live curve.',
+        },
+      );
+    }
+
+    return items;
+  }, [mode]);
+
   const renderModeSpecificControls = () => {
     if (mode === 0) {
       return (
@@ -974,10 +1255,10 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
                 htmlFor="q-eta"
                 className="font-semibold text-purple-200"
               >
-                Which-Path Detector η
+                Peek at Slits (η)
               </label>
               <span className="font-mono font-bold text-purple-100 tabular-nums">
-                {eta.toFixed(2)}
+                {Math.round(eta * 100)}%
               </span>
             </div>
             <input
@@ -991,7 +1272,7 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
               className="entangle-slider entangle-slider-purple"
             />
             <div className="mt-1 flex items-center gap-2 text-[10px] font-mono tabular-nums">
-              <span className="text-cyan-300">V={visibility.toFixed(2)}</span>
+              <span className="text-cyan-300">Stripes {Math.round(visibility * 100)}%</span>
               <div
                 className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-white/10"
                 aria-hidden="true"
@@ -1005,14 +1286,14 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
                   style={{ width: `${Math.round(distinguishability * distinguishability * 100)}%` }}
                 />
               </div>
-              <span className="text-purple-300">D={distinguishability.toFixed(2)}</span>
+              <span className="text-purple-300">Path {Math.round(distinguishability * 100)}%</span>
             </div>
           </div>
 
           <div className="min-w-0 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
             <div className="mb-0.5 flex items-center justify-between gap-2 text-[11px]">
               <label htmlFor="q-slit-sep" className="text-neutral-300">
-                Slit Separation d
+                Gap Between Slits (d)
               </label>
               <span className="font-mono text-white tabular-nums">{slitSep.toFixed(0)}</span>
             </div>
@@ -1031,7 +1312,7 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
           <div className="min-w-0 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
             <div className="mb-0.5 flex items-center justify-between gap-2 text-[11px]">
               <label htmlFor="q-slit-width" className="text-neutral-300">
-                Slit Width w
+                Slit Opening (w)
               </label>
               <span className="font-mono text-white tabular-nums">{slitWidth.toFixed(0)}</span>
             </div>
@@ -1055,7 +1336,7 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
         <div className="min-w-0 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
           <div className="mb-0.5 flex items-center justify-between gap-2 text-[11px]">
             <label htmlFor="q-single-width" className="text-neutral-300">
-              Slit Width w
+              Slit Opening (w)
             </label>
             <span className="font-mono text-white tabular-nums">{slitWidth.toFixed(0)}</span>
           </div>
@@ -1078,7 +1359,7 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
         <div className="min-w-0 rounded-xl border border-amber-500/30 bg-amber-950/20 px-3 py-2">
           <div className="mb-0.5 flex items-center justify-between gap-2 text-[11px]">
             <label htmlFor="q-barrier-ratio" className="font-semibold text-amber-200">
-              Barrier V₀ / E
+              Wall Height vs. Energy (V₀/E)
             </label>
             <span className="font-mono font-bold text-amber-100 tabular-nums">
               {barrierRatio.toFixed(2)}×
@@ -1099,7 +1380,7 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
         <div className="min-w-0 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
           <div className="mb-0.5 flex items-center justify-between gap-2 text-[11px]">
             <label htmlFor="q-barrier-width" className="text-neutral-300">
-              Barrier Width a
+              Wall Thickness (a)
             </label>
             <span className="font-mono text-white tabular-nums">{barrierThickness.toFixed(0)}</span>
           </div>
@@ -1118,13 +1399,13 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
         <div className="flex flex-col justify-between gap-2 rounded-xl border border-amber-500/25 bg-black/40 px-3 py-2">
           <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-nums">
             <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 text-amber-200">
-              T {(telemetry.transmittedProb * 100).toFixed(1)}%
+              Leaked {(telemetry.transmittedProb * 100).toFixed(1)}%
             </span>
             <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-neutral-200">
-              WKB {(wkbTransmission * 100).toFixed(1)}%
+              Est. {(wkbTransmission * 100).toFixed(1)}%
             </span>
             <span className="rounded-md bg-cyan-500/15 px-1.5 py-0.5 text-cyan-200">
-              R {(telemetry.reflectedProb * 100).toFixed(1)}%
+              Bounced {(telemetry.reflectedProb * 100).toFixed(1)}%
             </span>
           </div>
           <button
@@ -1133,7 +1414,7 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
             className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-amber-500/20 px-3 text-xs font-semibold text-amber-100 ring-1 ring-amber-400/40 transition-colors hover:bg-amber-500/30"
           >
             <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-            Fire Wave Packet
+            Fire Wave Pulse
           </button>
         </div>
       </>
@@ -1171,7 +1452,7 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
                 </span>
               </div>
               <p className="hidden truncate text-[11px] text-neutral-400 md:block">
-                2D TDSE symplectic wave-packet solver · Rust/WASM + WebGL2
+                Fire quantum waves at slits or solid walls · watch wave stripes &amp; tunneling live
               </p>
             </div>
           </div>
@@ -1233,6 +1514,21 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
 
             <button
               type="button"
+              onClick={() => setShowLabels((prev) => !prev)}
+              aria-pressed={showLabels}
+              aria-label={showLabels ? 'Hide canvas labels' : 'Show canvas labels'}
+              className={`flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors sm:px-3 ${
+                showLabels
+                  ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100'
+                  : 'border-white/15 bg-white/[0.04] text-neutral-200 hover:bg-white/10'
+              }`}
+            >
+              <Tag className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Labels</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setIsMathOpen((prev) => !prev)}
               aria-pressed={isMathOpen}
               className={`flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
@@ -1242,10 +1538,18 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
               }`}
             >
               <Sigma className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Reveal Math</span>
+              <span className="hidden sm:inline">{isMathOpen ? 'Hide Guide' : 'Explain & Math'}</span>
             </button>
           </div>
         </header>
+
+        {/* Live Plain-English Narrator + 3-Step Mini-Missions */}
+        <LabStageGuide
+          accent={mode === 2 ? 'amber' : 'purple'}
+          narratorHeadline={narrator.headline}
+          narratorText={narrator.text}
+          steps={missionSteps}
+        />
 
         {/* Wavefield viewport */}
         <div
@@ -1258,30 +1562,50 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
             aria-label="Real-time 2D quantum wavefunction simulation"
           />
 
-          {/* Live HUD telemetry badge */}
+          {/* Interactive Plain-English HUD Chips */}
           <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex max-w-[calc(100%-90px)] flex-wrap items-center gap-1.5 sm:max-w-[calc(100%-145px)]">
-            <span className="rounded-lg border border-white/15 bg-neutral-950/70 px-2 py-1 font-mono text-[10px] text-cyan-200 backdrop-blur-md sm:text-[11px]">
-              {viewMode === 0 ? '|ψ|² Density' : 'arg ψ Phase'}
-            </span>
-            <span className="rounded-lg border border-white/10 bg-neutral-950/70 px-2 py-1 font-mono text-[10px] text-neutral-200 tabular-nums backdrop-blur-md sm:text-[11px]">
-              λ={wavelength.toFixed(1)}
-            </span>
+            <HudMetricChip
+              label={viewMode === 0 ? 'Wave Brightness (|ψ|²)' : 'Wave Crests (Phase)'}
+              accent={viewMode === 0 ? 'cyan' : 'purple'}
+              tooltip={
+                viewMode === 0
+                  ? 'Brighter spots show higher probability of detecting a particle there.'
+                  : 'Rainbow colors show the wave crest timing — matching colors add up, opposite colors cancel out.'
+              }
+            />
+            <HudMetricChip
+              label="Wavelength"
+              value={`λ=${wavelength.toFixed(1)}`}
+              tooltip="Distance between consecutive wave crests. Shorter waves pack interference stripes closer together."
+            />
             {mode === 0 && (
-              <span className="rounded-lg border border-purple-400/30 bg-purple-950/60 px-2 py-1 font-mono text-[10px] text-purple-100 tabular-nums backdrop-blur-md sm:text-[11px]">
-                V={visibility.toFixed(2)} · η={eta.toFixed(2)}
-              </span>
+              <HudMetricChip
+                label={`Stripes ${Math.round(visibility * 100)}%`}
+                value={`· Peek ${Math.round(eta * 100)}%`}
+                accent="purple"
+                tooltip="Wave-particle tradeoff: peeking harder at which slit a particle uses erases the interference stripes."
+              />
             )}
             {mode === 2 && (
               <>
-                <span className="rounded-lg border border-amber-400/35 bg-amber-950/65 px-2 py-1 font-mono text-[10px] font-semibold text-amber-200 tabular-nums backdrop-blur-md sm:text-[11px]">
-                  T {(telemetry.transmittedProb * 100).toFixed(1)}%
-                </span>
-                <span className="hidden rounded-lg border border-white/15 bg-neutral-950/70 px-2 py-1 font-mono text-[10px] text-neutral-200 tabular-nums backdrop-blur-md sm:inline-flex sm:text-[11px]">
-                  WKB {(wkbTransmission * 100).toFixed(1)}%
-                </span>
-                <span className="rounded-lg border border-cyan-400/30 bg-neutral-950/70 px-2 py-1 font-mono text-[10px] text-cyan-200 tabular-nums backdrop-blur-md sm:text-[11px]">
-                  R {(telemetry.reflectedProb * 100).toFixed(1)}%
-                </span>
+                <HudMetricChip
+                  label="Leaked"
+                  value={`${(telemetry.transmittedProb * 100).toFixed(1)}%`}
+                  accent="amber"
+                  tooltip="Share of the quantum wave that successfully tunneled through the wall to the right side."
+                />
+                <HudMetricChip
+                  label="Est."
+                  value={`${(wkbTransmission * 100).toFixed(1)}%`}
+                  className="hidden sm:inline-flex"
+                  tooltip="Quick textbook estimate (WKB formula) for how much of the wave should leak through."
+                />
+                <HudMetricChip
+                  label="Bounced"
+                  value={`${(telemetry.reflectedProb * 100).toFixed(1)}%`}
+                  accent="cyan"
+                  tooltip="Share of the wave reflected back to the left side of the barrier."
+                />
               </>
             )}
             {!isPlaying && (
@@ -1290,6 +1614,9 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
               </span>
             )}
           </div>
+
+          {/* Toggleable On-Canvas Anatomy Labels (disabled by default) */}
+          <AnatomyOverlay isOpen={showLabels} callouts={anatomyCallouts} />
 
           {/* Right-side vertical detector plate & live histogram */}
           <DetectorHistogram
@@ -1410,7 +1737,7 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
                       : 'border-white/10 bg-white/[0.03] text-neutral-300'
                   }`}
                 >
-                  |ψ|² Density
+                  Wave Brightness (|ψ|²)
                 </button>
                 <button
                   type="button"
@@ -1421,7 +1748,7 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
                       : 'border-white/10 bg-white/[0.03] text-neutral-300'
                   }`}
                 >
-                  Phase arg ψ
+                  Wave Crests (Phase)
                 </button>
               </div>
 
@@ -1446,7 +1773,7 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
               <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
                 <div className="mb-0.5 flex items-center justify-between gap-2 text-[11px]">
                   <label htmlFor="q-k0-mobile" className="text-neutral-300">
-                    Wavevector k₀ (λ = {wavelength.toFixed(2)})
+                    Particle Energy (k₀ · λ = {wavelength.toFixed(1)})
                   </label>
                   <span className="font-mono text-white tabular-nums">{k0.toFixed(2)}</span>
                 </div>
@@ -1528,7 +1855,7 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
                       : 'text-neutral-400 hover:text-white'
                   }`}
                 >
-                  |ψ|² Density
+                  Wave Brightness (|ψ|²)
                 </button>
                 <button
                   type="button"
@@ -1539,7 +1866,7 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
                       : 'text-neutral-400 hover:text-white'
                   }`}
                 >
-                  Phase arg ψ
+                  Wave Crests (Phase)
                 </button>
               </div>
 
@@ -1586,7 +1913,7 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
             <div className="min-w-0 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
               <div className="mb-0.5 flex items-center justify-between gap-2 text-[11px]">
                 <label htmlFor="q-k0" className="text-neutral-300">
-                  Wavevector k₀ <span className="text-neutral-500">(λ={wavelength.toFixed(1)})</span>
+                  Particle Energy (k₀) <span className="text-neutral-500">(λ={wavelength.toFixed(1)})</span>
                 </label>
                 <span className="font-mono text-white tabular-nums">{k0.toFixed(2)}</span>
               </div>
@@ -1607,12 +1934,13 @@ const QuantumWaveLab: React.FC<QuantumWaveLabProps> = ({ onBack, initialPreset }
         </footer>
       </div>
 
-      {/* Non-blocking live-substituted equation panel */}
+      {/* Non-blocking live intuition & equation panel */}
       <MathReveal
         isOpen={isMathOpen}
         onClose={() => setIsMathOpen(false)}
-        title="Quantum Wave Physics"
-        subtitle="Live TDSE telemetry from Rust/WASM"
+        title="Quantum Wave Guide"
+        subtitle="Plain-English intuition & live Rust/WASM equations"
+        intuitionCards={intuitionCards}
         cards={mathCards}
       />
     </div>

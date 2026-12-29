@@ -9,9 +9,13 @@ import {
   Route,
   Sigma,
   SlidersHorizontal,
+  Tag,
 } from 'lucide-react';
 import MathReveal from './MathReveal';
 import GeodesicOverlay from './GeodesicOverlay';
+import HudMetricChip from './HudMetricChip';
+import LabStageGuide from './LabStageGuide';
+import AnatomyOverlay from './AnatomyOverlay';
 import { fragmentShaderSource, vertexShaderSource } from './shaders/blackhole';
 import {
   NEUTRON_STAR_RADIUS_RS,
@@ -34,7 +38,12 @@ import {
   computePulsarSlowMoState,
   getMaxObservableSimMsPerSec,
 } from '../physics/pulsarTiming';
-import type { MathCardSpec } from '../types/experiments';
+import type {
+  AnatomyCalloutSpec,
+  IntuitionCardSpec,
+  MathCardSpec,
+  MissionStepSpec,
+} from '../types/experiments';
 
 interface GravitationalLensingProps {
   onBack: () => void;
@@ -211,6 +220,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
   const [showJets, setShowJets] = useState<boolean>(initialConfig.showJets);
   const [bgMode, setBgMode] = useState<number>(initialConfig.bgMode);
   const [showPaths, setShowPaths] = useState<boolean>(false);
+  const [showLabels, setShowLabels] = useState<boolean>(false);
   const [isMathOpen, setIsMathOpen] = useState<boolean>(false);
   const [isPlaying, setIsPlaying] = useState<boolean>(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
@@ -792,6 +802,12 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
             },
           ],
           note: 'This Beloborodov light-bending effect is how NASA’s NICER X-ray telescope measures real neutron-star radii.',
+          symbolGuide: [
+            { symbol: 'z_g', meaning: 'How much gravity stretches escaping light toward redder wavelengths.' },
+            { symbol: 'r_s', meaning: 'Schwarzschild radius — size if this star collapsed into a black hole.' },
+            { symbol: 'R_NS', meaning: 'Actual physical radius of the neutron star crust (about 20 km across).' },
+            { symbol: 'f_vis', meaning: 'Share of the star surface you can see at once thanks to bent light.' },
+          ],
           actions: [
             { label: 'Compare Black Hole', onApply: () => applyPreset('eht') },
             { label: 'Quasar Jets', onApply: () => applyPreset('quasar') },
@@ -804,6 +820,12 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
           summary:
             'Frame-dragging lets prograde orbits skim dramatically closer to a spinning Kerr black hole (Bardeen–Press–Teukolsky 1972) while pushing retrograde orbits outward.',
           latex: String.raw`\begin{aligned}\frac{r_+}{r_s} &= \frac{1 + \sqrt{1 - a_*^2}}{2} = ${telemetry.rHorizonRs.toFixed(3)} \\ r_{\text{ISCO}}^+ &= ${telemetry.rIscoProRs.toFixed(2)}\,r_s\end{aligned}`,
+          symbolGuide: [
+            { symbol: 'a*', meaning: 'Spin rate from 0 (still) to 0.99 (near cosmic speed limit).' },
+            { symbol: 'r_+', meaning: 'Point-of-no-return boundary (event horizon).' },
+            { symbol: 'r_s', meaning: 'Natural ruler equal to a non-spinning black hole’s width.' },
+            { symbol: 'r_ISCO⁺', meaning: 'Closest stable orbit for gas spinning with the black hole.' },
+          ],
           liveRows: [
             { label: 'Schwarzschild rₛ (2GM/c²)', value: `${telemetry.rsKm.toFixed(0)} km` },
             { label: 'Outer horizon r₊', value: `${telemetry.rHorizonRs.toFixed(3)} rₛ` },
@@ -857,6 +879,12 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
             },
           ],
           note: `At 1× real time, a ${slowMo.freqHz} Hz pulsar completes ${(slowMo.freqHz / 60).toFixed(1)} full rotations every 60 Hz frame and blurs into a steady cone.`,
+          symbolGuide: [
+            { symbol: 'S', meaning: 'How many times slower than reality this playback runs.' },
+            { symbol: 'τ_sim', meaning: 'Real-world milliseconds shown per 1 second on your screen.' },
+            { symbol: 'f_spin', meaning: 'Actual revolutions the neutron star makes every second.' },
+            { symbol: 'f_pulse,vis', meaning: 'Flashes per second shown here (kept calm and flash-safe).' },
+          ],
           actions: [
             {
               label: 'Fastest MSP (716 Hz)',
@@ -901,6 +929,11 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
             },
           ],
           note: 'Enable Photon Paths to inspect the exact Boyer–Lindquist RK4 equatorial ray bundle and watch the prograde ring hug the horizon.',
+          symbolGuide: [
+            { symbol: 'r_ph±', meaning: 'Unstable ring where light temporarily orbits the black hole.' },
+            { symbol: 'b_crit±', meaning: 'Shadow edge cutoff — closer rays fall in, farther rays escape.' },
+            { symbol: 'a*', meaning: 'Black hole spin pushing the prograde (+) ring inward.' },
+          ],
           actions: [
             {
               label: showPaths ? 'Hide Photon Paths' : 'Show Photon Paths',
@@ -931,6 +964,12 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
         },
       ],
       note: 'Drag toward edge-on (i → 90°) to maximize beaming asymmetry; drag face-on (i → 0°) to equalize both sides of the disk.',
+      symbolGuide: [
+        { symbol: 'g⁴', meaning: 'Brightness multiplier for gas moving toward your eyes.' },
+        { symbol: 'δ_app', meaning: 'Doppler boost from fast plasma moving toward the camera.' },
+        { symbol: 'g_grav', meaning: 'Dimming caused by climbing out of deep gravity.' },
+        { symbol: 'i', meaning: 'Viewing tilt: 0° is top-down polar, 90° is edge-on.' },
+      ],
       actions: [
         { label: 'Set Edge-On (88°)', onApply: () => setCameraPitchDeg(88) },
         { label: 'Set Face-On (8°)', onApply: () => setCameraPitchDeg(8) },
@@ -952,6 +991,251 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
     visibleSurfacePct,
   ]);
 
+  const intuitionCards: IntuitionCardSpec[] = useMemo(
+    () => [
+      isNeutronStar
+        ? {
+            id: 'int-ns',
+            accent: 'purple',
+            title: 'A City-Sized Star Bending Its Own Light',
+            whatYouSee:
+              'A dense spinning neutron star only ~20 km wide flashes twin radiation beams like a cosmic lighthouse. Playback is slowed hundreds of times so you can watch each sweep.',
+            whyItMatters:
+              'Its gravity is so intense that rays from the back side curve around to reach your eyes — letting you see over 85% of the star’s surface at once instead of 50%.',
+            realWorld:
+              'NASA’s NICER X-ray telescope on the International Space Station uses this exact light-bending to measure neutron-star sizes.',
+            legend: [
+              { swatch: 'bg-purple-400', label: 'Beamed Poles', meaning: 'Magnetic hotspots sweeping across space.' },
+              { swatch: 'bg-cyan-300', label: 'Bent Limb', meaning: 'Far-side surface light curved toward you.' },
+            ],
+            actions: [
+              { label: 'Compare Black Hole', onApply: () => applyPreset('eht') },
+            ],
+          }
+        : {
+            id: 'int-horizon',
+            accent: 'cyan',
+            title: 'Black Hole Shadow & Bent Background Light',
+            whatYouSee:
+              'The pitch-black disk isn’t a solid ball — it’s a shadow where light got trapped forever. The bright halo over the top and bottom is the far side of the flat gas disk, bent around toward your eyes.',
+            whyItMatters:
+              'Gravity doesn’t just pull matter; it curves the fabric of space itself. Starlight trying to travel in a straight line gets deflected into glowing arcs and rings.',
+            realWorld:
+              'In 2019 and 2022, the Event Horizon Telescope imaged real supermassive black holes (M87* and Sgr A*) showing this exact asymmetric glowing ring.',
+            legend: [
+              { swatch: 'bg-neutral-900 border border-white/40', label: 'Dark Shadow', meaning: 'Light trapped inside the photon capture zone.' },
+              { swatch: 'bg-amber-300', label: 'Lensed Disk', meaning: 'Superheated gas orbiting near light speed.' },
+              { swatch: 'bg-sky-400', label: 'Polar Jets', meaning: 'Plasma launched along twisted magnetic spin axes.' },
+            ],
+            actions: [
+              { label: 'Try Einstein Ring', onApply: () => applyPreset('einstein-ring') },
+              { label: 'Try Quasar Jets', onApply: () => applyPreset('quasar') },
+            ],
+          },
+      {
+        id: 'int-photon-ring',
+        accent: 'amber',
+        title: 'The Photon Ring: Light in Orbit',
+        whatYouSee:
+          'Right around the dark shadow runs a razor-thin bright line called the photon ring. Rays that skim just outside the capture zone can wrap around once or more before escaping to your eyes.',
+        whyItMatters:
+          'In everyday life, light travels straight. Here, space curves tightly enough to trap light briefly in a circular loop — and spin drags that ring lopsided.',
+        realWorld:
+          'Next-generation space interferometers aim to isolate this thin photon ring to test Einstein’s gravity to extreme precision.',
+        actions: [
+          {
+            label: showPaths ? 'Hide Photon Paths' : 'Show Photon Paths',
+            onApply: () => setShowPaths((v) => !v),
+          },
+        ],
+      },
+      {
+        id: 'int-beaming',
+        accent: 'emerald',
+        title: 'Why One Side Glows Way Brighter',
+        whatYouSee:
+          'Notice how the left side of the swirling disk looks blazing bright and slightly bluer, while the right side looks dimmer and redder.',
+        whyItMatters:
+          'Gas whipping toward you near light speed acts like an oncoming headlight — beaming extra energy toward your eyes. Gas moving away dims down dramatically.',
+        realWorld:
+          'Astronomers use this lopsided glow to tell which direction distant black holes are rotating and how close their inner gas orbits.',
+        actions: [
+          { label: 'View Edge-On (88°)', onApply: () => setCameraPitchDeg(88) },
+          { label: 'View Top-Down (8°)', onApply: () => setCameraPitchDeg(8) },
+        ],
+      },
+    ],
+    [applyPreset, isNeutronStar, setCameraPitchDeg, showPaths],
+  );
+
+  const narrator = useMemo(() => {
+    if (isNeutronStar) {
+      return {
+        headline: 'Millisecond Pulsar',
+        text: `This dense star spins ${slowMo.freqHz} times/sec, slowed ${slowMo.slowMoFactor.toLocaleString()}× so you can watch its twin beams sweep. Gravity bends light over the edges, revealing ${visibleSurfacePct.toFixed(0)}% of the surface.`,
+      };
+    }
+    if (!showDisk) {
+      return {
+        headline: 'Pure Gravity Lens',
+        text: 'No gas disk is shown — drag around to watch background stars bend into glowing arcs and a circular Einstein ring around the black hole.',
+      };
+    }
+    if (inclinationDeg < 25) {
+      return {
+        headline: 'Top-Down Polar View',
+        text: 'Looking straight down the spin axis makes both sides of the glowing disk equally bright. Drag downward toward edge-on to trigger the headlight effect.',
+      };
+    }
+    if (effectiveSpin >= 0.7) {
+      const netText =
+        telemetry.beamingBoostG4 >= 1.05
+          ? `boosting the approaching side ${telemetry.beamingBoostG4.toFixed(1)}× brighter.`
+          : `making the approaching side far brighter than the receding side (net shift ${telemetry.beamingBoostG4.toFixed(2)}× after deep gravity dimming).`;
+      return {
+        headline: 'Extreme Spin Drag',
+        text: `Spinning at ${(effectiveSpin * 100).toFixed(0)}% drags space itself around, letting gas skim closer and ${netText}`,
+      };
+    }
+    return {
+      headline: 'Warped Starlight & Gas',
+      text: 'The bright arch above the shadow is actually the back side of the flat disk bent upward by gravity. Crank Spin (a*) up to drag space faster.',
+    };
+  }, [
+    effectiveSpin,
+    inclinationDeg,
+    isNeutronStar,
+    showDisk,
+    slowMo.freqHz,
+    slowMo.slowMoFactor,
+    telemetry.beamingBoostG4,
+    visibleSurfacePct,
+  ]);
+
+  const missionSteps: MissionStepSpec[] = useMemo(
+    () => [
+      {
+        id: 'kerr-halo',
+        title: 'Bend a Star Halo',
+        prompt: 'Turn off the glowing disk (or load Einstein Ring) to see pure gravity warp background starlight into a circle.',
+        aha: 'Gravity bends space itself — even empty light rays from distant stars curve around a black hole into a bright halo.',
+        isComplete: !isNeutronStar && !showDisk,
+        autoApplyLabel: 'Einstein Ring',
+        onAutoApply: () => applyPreset('einstein-ring'),
+      },
+      {
+        id: 'kerr-spin',
+        title: 'Spin Space Itself',
+        prompt: 'Turn the disk on and push Black Hole Spin (a*) past 0.90 to see one side flare dramatically brighter.',
+        aha: 'Fast spin drags space along with it, pulling gas closer and beaming approaching plasma like a cosmic headlight.',
+        isComplete: !isNeutronStar && showDisk && bhSpin >= 0.9,
+        autoApplyLabel: 'Gargantua',
+        onAutoApply: () => applyPreset('eht'),
+      },
+      {
+        id: 'kerr-paths',
+        title: 'Trace Trapped Light',
+        prompt: 'Tap Paths in the top bar (or explore the Pulsar) to inspect the top-down curved photon trajectories.',
+        aha: 'Notice the sharp boundary between rays that escape, rays that briefly orbit the photon ring, and rays trapped forever.',
+        isComplete: showPaths || isNeutronStar,
+        autoApplyLabel: 'Show Paths',
+        onAutoApply: () => setShowPaths(true),
+      },
+    ],
+    [applyPreset, bhSpin, isNeutronStar, showDisk, showPaths],
+  );
+
+  const anatomyCallouts: AnatomyCalloutSpec[] = useMemo(() => {
+    if (isNeutronStar) {
+      return [
+        {
+          id: 'ns-crust',
+          xPct: 50,
+          yPct: 52,
+          placement: 'below',
+          align: 'center',
+          accent: 'purple',
+          title: '~20 km Neutron Star',
+          detail: 'Ultra-dense core; bent light exposes >85% of its crust.',
+        },
+        {
+          id: 'ns-beam',
+          xPct: 50,
+          yPct: 25,
+          placement: 'above',
+          align: 'center',
+          accent: 'cyan',
+          title: 'Lighthouse Radiation Beam',
+          detail: 'Twin polar jets sweep past Earth every spin.',
+        },
+      ];
+    }
+
+    const items: AnatomyCalloutSpec[] = [
+      {
+        id: 'bh-shadow',
+        xPct: 50,
+        yPct: 50,
+        placement: 'below',
+        align: 'center',
+        accent: 'cyan',
+        title: 'Shadow & Event Horizon',
+        detail: 'Light entering this dark core cannot escape.',
+      },
+    ];
+
+    if (showDisk) {
+      items.push(
+        {
+          id: 'bh-approaching',
+          xPct: 38,
+          yPct: 56,
+          placement: 'below',
+          align: 'right',
+          accent: 'amber',
+          title: 'Approaching Boosted Disk',
+          detail: 'Gas racing toward you shines brighter and bluer.',
+        },
+        {
+          id: 'bh-photon-ring',
+          xPct: 60,
+          yPct: 42,
+          placement: 'above',
+          align: 'left',
+          accent: 'emerald',
+          title: 'Photon Ring & Far Disk',
+          detail: 'Gravity bends light from behind the hole over the top.',
+        },
+      );
+    } else {
+      items.push({
+        id: 'bh-halo',
+        xPct: 60,
+        yPct: 50,
+        placement: 'above',
+        align: 'left',
+        accent: 'amber',
+        title: 'Einstein Lensing Halo',
+        detail: 'Bent starlight stretched into a glowing ring.',
+      });
+    }
+
+    if (showJets) {
+      items.push({
+        id: 'bh-jet',
+        xPct: 50,
+        yPct: 24,
+        placement: 'above',
+        align: 'center',
+        accent: 'cyan',
+        title: 'Polar Plasma Jet',
+        detail: 'High-speed beam launched along the spin axis.',
+      });
+    }
+
+    return items;
+  }, [isNeutronStar, showDisk, showJets]);
+
   return (
     <div className="relative flex w-full h-full overflow-hidden bg-black">
       {/* Flex-column stage guarantees controls and header never cover the centered compact object */}
@@ -970,53 +1254,8 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
             </button>
 
             <h1 className="hidden md:inline text-sm font-bold tracking-tight text-white whitespace-nowrap">
-              {isNeutronStar ? 'Millisecond Pulsar Lab' : 'Kerr Lab'}
+              {isNeutronStar ? 'Pulsar Lab' : 'Black Hole Lab'}
             </h1>
-
-            <div className="hidden min-[360px]:flex items-center gap-1.5 px-2.5 min-h-9 rounded-xl bg-black/50 border border-white/10 text-[10px] sm:text-[11px] font-mono text-neutral-200 tabular-nums overflow-hidden whitespace-nowrap">
-              {isNeutronStar ? (
-                <>
-                  <span>
-                    <span className="text-neutral-400"></span>
-                    {slowMo.freqHz}Hz
-                  </span>
-                  <span className="text-white/20">·</span>
-                  <span className="text-purple-300 font-semibold">
-                    {slowMo.slowMoFactor.toLocaleString()}× Slow
-                  </span>
-                  <span className="hidden sm:inline text-white/20">·</span>
-                  <span className="hidden sm:inline">
-                    <span className="text-neutral-400">R_NS</span>{' '}
-                    {NEUTRON_STAR_RADIUS_RS.toFixed(2)}rₛ
-                  </span>
-                  <span className="hidden lg:inline text-white/20">·</span>
-                  <span className="hidden lg:inline">
-                    <span className="text-neutral-400">z_g</span>{' '}
-                    {telemetry.nsSurfaceRedshift.toFixed(2)}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span>
-                    <span className="text-neutral-400">a*</span> {effectiveSpin.toFixed(2)}
-                  </span>
-                  <span className="text-white/20">·</span>
-                  <span>
-                    <span className="text-neutral-400">i</span> {inclinationDeg.toFixed(0)}°
-                  </span>
-                  <span className="hidden sm:inline text-white/20">·</span>
-                  <span className="hidden sm:inline">
-                    <span className="text-neutral-400">ISCO</span>{' '}
-                    {telemetry.rIscoProRs.toFixed(2)}rₛ
-                  </span>
-                  <span className="hidden lg:inline text-white/20">·</span>
-                  <span className="hidden lg:inline">
-                    <span className="text-neutral-400">g⁴</span>{' '}
-                    {telemetry.beamingBoostG4.toFixed(2)}×
-                  </span>
-                </>
-              )}
-            </div>
 
             {!isPlaying && (
               <span className="hidden sm:inline-flex items-center px-2 min-h-7 rounded-lg bg-emerald-950/70 border border-emerald-400/40 text-[10px] font-semibold uppercase tracking-wider text-emerald-200 shrink-0">
@@ -1057,6 +1296,21 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
 
             <button
               type="button"
+              onClick={() => setShowLabels((v) => !v)}
+              aria-pressed={showLabels}
+              aria-label={showLabels ? 'Hide canvas labels' : 'Show canvas labels'}
+              className={`min-h-11 min-w-11 px-2.5 sm:px-3 flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+                showLabels
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                  : 'bg-white/[0.05] hover:bg-white/12 border-white/12 text-neutral-200 hover:text-white'
+              }`}
+            >
+              <Tag className="w-4 h-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Labels</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowPaths((v) => !v)}
               aria-pressed={showPaths}
               aria-label={showPaths ? 'Hide photon paths' : 'Show photon paths'}
@@ -1074,7 +1328,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
               type="button"
               onClick={handleToggleMath}
               aria-pressed={isMathOpen}
-              aria-label={isMathOpen ? 'Hide math panel' : 'Reveal math panel'}
+              aria-label={isMathOpen ? 'Hide guide panel' : 'Open Explain and Math panel'}
               className={`min-h-11 min-w-11 px-2.5 sm:px-3.5 flex items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
                 isMathOpen
                   ? 'bg-cyan-500/25 border-cyan-400/70 text-cyan-100'
@@ -1082,10 +1336,18 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
               }`}
             >
               <Sigma className="w-4 h-4" aria-hidden="true" />
-              <span className="hidden sm:inline">{isMathOpen ? 'Hide Math' : 'Reveal Math'}</span>
+              <span className="hidden sm:inline">{isMathOpen ? 'Hide Guide' : 'Explain & Math'}</span>
             </button>
           </div>
         </header>
+
+        {/* Live Plain-English Narrator + 3-Step Mini-Missions */}
+        <LabStageGuide
+          accent={isNeutronStar ? 'purple' : 'cyan'}
+          narratorHeadline={narrator.headline}
+          narratorText={narrator.text}
+          steps={missionSteps}
+        />
 
         {/* Dedicated Unobstructed WebGL2 Canvas Stage */}
         <div
@@ -1105,6 +1367,72 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
               aria-label="Interactive relativistic Kerr black hole and pulsar gravitational lensing canvas"
             />
           </div>
+
+          {/* Interactive Plain-English HUD Chips */}
+          {!showPaths && (
+            <div className="pointer-events-none absolute top-2.5 left-2.5 z-10 flex max-w-[calc(100%-220px)] flex-wrap items-center gap-1.5">
+              {isNeutronStar ? (
+                <>
+                  <HudMetricChip
+                    label="Spin"
+                    value={`${slowMo.freqHz}/s`}
+                    accent="purple"
+                    tooltip="How many full rotations this real millisecond pulsar makes every second."
+                  />
+                  <HudMetricChip
+                    label="Slow-Mo"
+                    value={`${slowMo.slowMoFactor.toLocaleString()}×`}
+                    accent="amber"
+                    tooltip="Time is slowed down so you can watch each millisecond lighthouse sweep instead of a blur."
+                  />
+                  <HudMetricChip
+                    label="Visible Crust"
+                    value={`${visibleSurfacePct.toFixed(0)}%`}
+                    accent="cyan"
+                    className="hidden sm:inline-flex"
+                    tooltip="Gravity bends light over the edges of the star, letting you see past the equator onto its back side."
+                  />
+                  <HudMetricChip
+                    label="Redshift"
+                    value={`z=${telemetry.nsSurfaceRedshift.toFixed(2)}`}
+                    className="hidden lg:inline-flex"
+                    tooltip="Gravity stretches escaping light waves to lower energy as they climb out of the star’s deep pull."
+                  />
+                </>
+              ) : (
+                <>
+                  <HudMetricChip
+                    label="Spin"
+                    value={`${(effectiveSpin * 100).toFixed(0)}%`}
+                    accent="purple"
+                    tooltip="Dimensionless spin a* from 0 (not spinning) to 0.99 (near the speed limit of rotating spacetime)."
+                  />
+                  <HudMetricChip
+                    label="Tilt"
+                    value={`${inclinationDeg.toFixed(0)}°`}
+                    tooltip="Viewing angle: 0° looks straight down the spin axis; 90° views the glowing disk edge-on."
+                  />
+                  <HudMetricChip
+                    label="Closest Orbit"
+                    value={`${telemetry.rIscoProRs.toFixed(2)} rₛ`}
+                    accent="cyan"
+                    className="hidden sm:inline-flex"
+                    tooltip="Innermost stable circular orbit (ISCO): gas closer than this plunges straight into the black hole."
+                  />
+                  <HudMetricChip
+                    label="Boost"
+                    value={`${telemetry.beamingBoostG4.toFixed(1)}×`}
+                    accent="amber"
+                    className="hidden lg:inline-flex"
+                    tooltip="Relativistic headlight boost (g⁴): plasma rushing toward you shines brighter than plasma moving away."
+                  />
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Toggleable On-Canvas Anatomy Labels (disabled by default) */}
+          <AnatomyOverlay isOpen={showLabels} callouts={anatomyCallouts} />
 
           {webglError && (
             <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/90 p-6 text-center">
@@ -1375,7 +1703,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
                     <div className="min-w-0">
                       <div className="flex items-center justify-between gap-1 text-[11px]">
                         <label htmlFor="pulsar-mass-slider" className="text-neutral-300 font-medium truncate">
-                          Mass (TOV)
+                          Star Mass
                         </label>
                         <span className="font-mono text-cyan-300 tabular-nums whitespace-nowrap">
                           {pulsarMass.toFixed(2)} M☉
@@ -1401,7 +1729,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
                     <div className="min-w-0">
                       <div className="flex items-center justify-between gap-1 text-[11px]">
                         <label htmlFor="pulsar-freq-slider" className="text-neutral-300 font-medium truncate">
-                          Spin Rate
+                          Spins per Second
                         </label>
                         <span className="font-mono text-purple-300 tabular-nums whitespace-nowrap">
                           {pulsarFreqHz} Hz
@@ -1456,7 +1784,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
                     <div className="min-w-0">
                       <div className="flex items-center justify-between gap-1 text-[11px]">
                         <label htmlFor="kerr-mass-slider" className="text-neutral-300 font-medium truncate">
-                          Mass
+                          Mass (Suns)
                         </label>
                         <span className="font-mono text-cyan-300 tabular-nums whitespace-nowrap">
                           {bhMass.toFixed(0)} M☉
@@ -1481,7 +1809,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
                     <div className="min-w-0">
                       <div className="flex items-center justify-between gap-1 text-[11px]">
                         <label htmlFor="kerr-spin-slider" className="text-neutral-300 font-medium truncate">
-                          Spin (a*)
+                          Black Hole Spin (a*)
                         </label>
                         <span className="font-mono text-purple-300 tabular-nums whitespace-nowrap">
                           {bhSpin.toFixed(2)}
@@ -1505,7 +1833,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
                     <div className="min-w-0">
                       <div className="flex items-center justify-between gap-1 text-[11px]">
                         <label htmlFor="kerr-disk-slider" className="text-neutral-300 font-medium truncate">
-                          Disk Glow
+                          Glowing Disk
                         </label>
                         <span className="font-mono text-amber-300 tabular-nums whitespace-nowrap">
                           {diskBrightness.toFixed(2)}
@@ -1532,7 +1860,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
                 <div className="min-w-0">
                   <div className="flex items-center justify-between gap-1 text-[11px]">
                     <label htmlFor="kerr-distance-slider" className="text-neutral-300 font-medium truncate">
-                      Distance
+                      Camera Distance
                     </label>
                     <span className="font-mono text-emerald-300 tabular-nums whitespace-nowrap">
                       {cameraDistance.toFixed(1)} rₛ
@@ -1555,12 +1883,13 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
         </footer>
       </div>
 
-      {/* Non-Blocking Live Equation Split-Stage Panel */}
+      {/* Non-Blocking Live Intuition & Equation Split-Stage Panel */}
       <MathReveal
         isOpen={isMathOpen}
         onClose={() => setIsMathOpen(false)}
-        title={isNeutronStar ? 'Millisecond Pulsar Physics' : 'Kerr Black Hole Physics'}
-        subtitle="Exact Rust/WASM telemetry substituted live into equations"
+        title={isNeutronStar ? 'Millisecond Pulsar Guide' : 'Black Hole Guide'}
+        subtitle="Plain-English intuition & live Rust/WASM equations"
+        intuitionCards={intuitionCards}
         cards={mathCards}
       />
     </div>
