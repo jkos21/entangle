@@ -260,8 +260,8 @@ vec3 sampleBackground(vec3 dir, float time, float angularFw) {
     col += sampleStars(dir, 0.952, 180.0, 0.85);
   } else {
     // Emission Nebula
-    float n1 = fbm(dir * 3.8 + vec3(time * 0.008, 0.0, 0.0));
-    float n2 = fbm(dir * 6.5 - vec3(0.0, time * 0.006, 1.3));
+    float n1 = fbm(dir * 3.8 + vec3(time * 0.035, 0.0, 0.0));
+    float n2 = fbm(dir * 6.5 - vec3(0.0, time * 0.026, 1.3));
     float ridge = pow(max(0.0001, 1.0 - abs(n1 * 2.0 - 1.0)), 2.2);
 
     vec3 teal = vec3(0.06, 0.42, 0.58) * smoothstep(0.32, 0.85, n2);
@@ -436,13 +436,50 @@ void main() {
         // Cheap early rejection before trig, noise, and blackbody color evaluation.
         float preDensity = radialDensity * verticalDensity * dt * 3.2 * u_diskBrightness;
         if (preDensity > 0.0007) {
-          float sampleR3 = sampleR2 * sampleR;
-          float omega = sqrt(rs / max(0.02, sampleR3));
-          float diskPhi = atan(samplePos.z, samplePos.x) - u_time * 0.85 * omega;
-          float spiral = 0.68 + 0.32 * sin(diskPhi * 3.0 + sampleR * 2.3);
-          float turb = 0.65 + 0.70 * noise3D(vec3(cos(diskPhi) * sampleR * 1.4, samplePos.y * 8.0, sin(diskPhi) * sampleR * 1.4));
+          // Prograde Lagrangian azimuth (+ matches tangent = cross(spinAxis, samplePos) Doppler boost).
+          float rawPhi = atan(samplePos.z, samplePos.x);
+          float omegaVis = 3.2 / (pow(max(sampleR, 0.55), 1.22) + 0.25 * spinClamped);
+          float diskPhi = rawPhi + u_time * omegaVis;
+          float logR = log(max(sampleR, 0.45));
 
-          float stepDensity = preDensity * spiral * turb;
+          // Trailing logarithmic spiral density waves (coherent across edge-on ray chords).
+          float arm2 = sin(diskPhi * 2.0 - logR * 3.2);
+          float arm3 = sin(diskPhi * 3.0 - logR * 4.8 + 1.1);
+          float spiralWave = clamp(0.52 + 0.48 * (0.64 * arm2 + 0.36 * arm3), 0.0, 1.0);
+          float spiral = 0.30 + 1.32 * (spiralWave * spiralWave);
+
+          // Azimuthally-sheared toroidal MRI turbulence (periodic in diskPhi: zero ±pi seam).
+          vec3 shearCoord = vec3(
+            cos(diskPhi) * 2.1 + logR * 1.4,
+            sin(diskPhi) * 2.1 - logR * 1.4,
+            logR * 5.2 - u_time * 0.42 + samplePos.y * 3.5
+          );
+          float nCoarse = noise3D(shearCoord);
+          float nFine = noise3D(shearCoord * 2.15 + vec3(3.7, 1.9, -u_time * 0.55));
+          float turb = 0.38 + 1.28 * clamp(0.65 * nCoarse + 0.35 * nFine, 0.0, 1.0);
+
+          // Three orbiting magnetic-reconnection plasmoid hotspots at Keplerian radii.
+          float rHot1 = innerDiskRadius * 1.28;
+          float rHot2 = innerDiskRadius + 1.45;
+          float rHot3 = innerDiskRadius + 3.10;
+          float wHot1 = 3.2 / (pow(max(rHot1, 0.55), 1.22) + 0.25 * spinClamped);
+          float wHot2 = 3.2 / (pow(max(rHot2, 0.55), 1.22) + 0.25 * spinClamped);
+          float wHot3 = 3.2 / (pow(max(rHot3, 0.55), 1.22) + 0.25 * spinClamped);
+
+          float dR1 = (sampleR - rHot1) / 0.34;
+          float dP1 = sin((rawPhi + u_time * wHot1 - 0.5) * 0.5);
+          float flare1 = exp(-(dR1 * dR1 + dP1 * dP1 * 7.0));
+
+          float dR2 = (sampleR - rHot2) / 0.52;
+          float dP2 = sin((rawPhi + u_time * wHot2 - 2.7) * 0.5);
+          float flare2 = exp(-(dR2 * dR2 + dP2 * dP2 * 5.5));
+
+          float dR3 = (sampleR - rHot3) / 0.72;
+          float dP3 = sin((rawPhi + u_time * wHot3 + 1.4) * 0.5);
+          float flare3 = exp(-(dR3 * dR3 + dP3 * dP3 * 4.5));
+
+          float hotspotBoost = 1.0 + 1.75 * flare1 + 1.25 * flare2 + 0.90 * flare3;
+          float stepDensity = preDensity * spiral * turb * hotspotBoost * 0.90;
           if (stepDensity > 0.001) {
             float vKepler = sqrt(rs / max(0.02, 2.0 * sampleR)) * (1.0 + 0.16 * spinClamped);
             vec3 tangent = normalize(cross(spinAxis, samplePos));
@@ -453,7 +490,14 @@ void main() {
             float gravRedshift = sqrt(max(0.18, 1.0 - rHorizon / max(sampleR, rHorizon * 1.08)));
             float totalShift = doppler * gravRedshift;
 
-            float tempLocal = (u_diskTemp * pow(max(0.05, innerDiskRadius / sampleR), 0.72)) * clamp(totalShift, 0.42, 1.75);
+            float filamentTempMod = clamp(
+              0.76 + 0.22 * spiralWave + 0.20 * nCoarse + 0.34 * flare1 + 0.24 * flare2,
+              0.62,
+              1.55
+            );
+            float tempLocal = (u_diskTemp * pow(max(0.05, innerDiskRadius / sampleR), 0.72))
+              * clamp(totalShift, 0.42, 1.75)
+              * filamentTempMod;
             vec3 emitColor = blackbodyColor(tempLocal);
 
             // Liouville invariant I_obs / I_emit = g^4 (gentle roll-off preserves rich disk texture)
@@ -485,12 +529,16 @@ void main() {
         float coreFactor = smoothstep(beamRadius, beamRadius * 0.18, perpDist);
         float distDecay = 1.0 / (1.0 + projDist * 0.16);
 
-        float helixAngle = atan(perpVec.z, perpVec.x) + projDist * 1.15 - u_time * 3.8;
-        float helical = 0.72 + 0.35 * sin(helixAngle * 2.0);
+        float helixAngle = atan(perpVec.z, perpVec.x) + projDist * 1.05 - u_time * 4.2;
+        float helical = 0.48 + 0.68 * (0.5 + 0.5 * sin(helixAngle * 2.0));
+        float outwardPhase = projDist * 0.92 - u_time * 5.4;
+        float shockPulse = isNeutronStar
+          ? 1.0
+          : (0.52 + 1.05 * pow(0.5 + 0.5 * sin(outwardPhase), 3.0));
 
-        vec3 knotPos = samplePos * 2.6 - jetAxis * sign(axisProj) * u_time * 5.2;
+        vec3 knotPos = samplePos * 1.85 - jetAxis * sign(axisProj) * u_time * 5.8;
         float knot = noise3D(knotPos);
-        float knotBoost = 0.55 + pow(max(knot, 0.0001), 2.5) * 2.8;
+        float knotBoost = (0.48 + pow(max(knot, 0.0001), 2.2) * 2.6) * shockPulse;
 
         float pulseMod = 1.0;
         if (isNeutronStar) {
@@ -503,7 +551,7 @@ void main() {
           vec3 jetBase = isNeutronStar
             ? vec3(0.68, 0.38, 1.00)
             : vec3(0.22, 0.68, 1.00);
-          vec3 jetCol = mix(jetBase, vec3(0.92, 0.97, 1.00), coreFactor * 0.72);
+          vec3 jetCol = mix(jetBase, vec3(0.92, 0.97, 1.00), coreFactor * 0.55);
           accumulatedColor += jetCol * jetDensity * transmittance * 1.8;
           transmittance *= exp(-jetDensity * 0.58);
 
@@ -531,7 +579,16 @@ void main() {
 
   if (transmittance > 0.005) {
     float angularFw = basePixelAngle * (1.0 + min(totalDeflection, 4.0) * 0.85);
-    vec3 bg = sampleBackground(dir, u_time, angularFw);
+    float skyDriftRate = isNeutronStar ? 0.0 : ((!hasDisk && !hasJets) ? 0.095 : 0.028);
+    vec3 bgDir = dir;
+    if (skyDriftRate > 0.0) {
+      float skyAngle = u_time * skyDriftRate;
+      float csSky = cos(skyAngle);
+      float snSky = sin(skyAngle);
+      vec3 driftAxis = normalize(vec3(0.22, 0.96, 0.16));
+      bgDir = bgDir * csSky + cross(driftAxis, bgDir) * snSky + driftAxis * dot(driftAxis, bgDir) * (1.0 - csSky);
+    }
+    vec3 bg = sampleBackground(bgDir, u_time, angularFw);
 
     // Relativistic n=1, n=2 photon-ring deflection glow
     float n1Ring = smoothstep(2.6, 3.8, totalDeflection) * (1.0 - smoothstep(3.9, 6.2, totalDeflection));

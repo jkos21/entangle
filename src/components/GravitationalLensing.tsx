@@ -1017,6 +1017,12 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
                 </>
               )}
             </div>
+
+            {!isPlaying && (
+              <span className="hidden sm:inline-flex items-center px-2 min-h-7 rounded-lg bg-emerald-950/70 border border-emerald-400/40 text-[10px] font-semibold uppercase tracking-wider text-emerald-200 shrink-0">
+                Paused
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -1024,12 +1030,19 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
               type="button"
               onClick={() => setIsPlaying((v) => !v)}
               aria-label={isPlaying ? 'Pause simulation' : 'Play simulation'}
-              className="min-w-11 min-h-11 flex items-center justify-center rounded-xl bg-white/[0.05] hover:bg-white/12 border border-white/12 text-neutral-200 hover:text-white transition-colors cursor-pointer"
+              className={`min-w-11 min-h-11 px-2.5 flex items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                isPlaying
+                  ? 'bg-white/[0.05] hover:bg-white/12 border-white/12 text-neutral-200 hover:text-white'
+                  : 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/50 text-emerald-200'
+              }`}
             >
               {isPlaying ? (
                 <Pause className="w-4 h-4" aria-hidden="true" />
               ) : (
-                <Play className="w-4 h-4" aria-hidden="true" />
+                <>
+                  <Play className="w-4 h-4" aria-hidden="true" />
+                  <span className="hidden sm:inline">Play</span>
+                </>
               )}
             </button>
 
@@ -1108,6 +1121,7 @@ const GravitationalLensing: React.FC<GravitationalLensingProps> = ({
               spin={effectiveSpin}
               isNeutronStar={isNeutronStar}
               telemetry={telemetry}
+              isPlaying={isPlaying}
               onClose={() => setShowPaths(false)}
             />
           )}

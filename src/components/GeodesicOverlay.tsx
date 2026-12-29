@@ -8,6 +8,7 @@ interface GeodesicOverlayProps {
   spin: number;
   isNeutronStar: boolean;
   telemetry: KerrTelemetryData;
+  isPlaying?: boolean;
   onClose: () => void;
 }
 
@@ -25,6 +26,7 @@ const GeodesicOverlay: React.FC<GeodesicOverlayProps> = ({
   spin,
   isNeutronStar,
   telemetry,
+  isPlaying = true,
   onClose,
 }) => {
   const { escapedCount, ringCount, capturedCount, paths } = useMemo(() => {
@@ -136,18 +138,36 @@ const GeodesicOverlay: React.FC<GeodesicOverlayProps> = ({
                     : '#22d3ee';
               const opacity = ray.outcome === 'photon-ring' ? 0.96 : ray.outcome === 'captured' ? 0.82 : 0.72;
               const width = ray.outcome === 'photon-ring' ? 1.55 : 1.05;
+              const flowDuration = ray.outcome === 'photon-ring' ? '3.4s' : ray.outcome === 'captured' ? '2.6s' : '2.2s';
               return (
-                <path
-                  key={ray.id}
-                  d={ray.d}
-                  fill="none"
-                  stroke={stroke}
-                  strokeWidth={width}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  opacity={opacity}
-                  vectorEffect="non-scaling-stroke"
-                />
+                <g key={ray.id}>
+                  <path
+                    d={ray.d}
+                    fill="none"
+                    stroke={stroke}
+                    strokeWidth={width}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    opacity={opacity * 0.65}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  <path
+                    d={ray.d}
+                    pathLength={100}
+                    fill="none"
+                    stroke="#f8fafc"
+                    strokeWidth={width * 1.15}
+                    strokeLinecap="round"
+                    strokeDasharray="6 24"
+                    opacity={opacity}
+                    className="entangle-photon-flow"
+                    style={{
+                      animationDuration: flowDuration,
+                      animationPlayState: isPlaying ? 'running' : 'paused',
+                    }}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </g>
               );
             })}
 
