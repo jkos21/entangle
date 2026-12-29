@@ -185,4 +185,9 @@ test('blackhole shader invariants: zoom-out accuracy, Velocity-Verlet, and mobil
   const loopBody = source.slice(loopStart);
   const accelCallsInLoop = [...loopBody.matchAll(/\bgetAccel\s*\(/g)].length;
   assert.equal(accelCallsInLoop, 1, 'expected exactly 1 getAccel evaluation per Verlet step inside loop');
+
+  assert.match(source, /rawPhi\s*\+\s*u_time\s*\*\s*omegaVis/, 'expected prograde Keplerian disk rotation');
+  assert.match(source, /hotspotBoost/, 'expected orbiting disk flare hotspots');
+  assert.match(source, /shockPulse/, 'expected outward relativistic jet shock pulses');
+  assert.match(source, /skyDriftRate/, 'expected lensed sky drift when unpaused');
 });

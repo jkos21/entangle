@@ -103,3 +103,16 @@ dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
 }
+
+@keyframes entangle-photon-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+.entangle-photon-flow {
+  animation: entangle-photon-flow 2.4s linear infinite;
+}
