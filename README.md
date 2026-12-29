@@ -21,6 +21,14 @@ An **experiment-first** interactive physics laboratory exploring General Relativ
 - **Three Barrier Modes:** *Double Slit*, *Single Slit Diffraction*, and *Quantum Tunneling* ($E < V_0$) with live transmitted/reflected probability readouts.
 - **View Modes:** Toggle between Probability Density ($|\psi|^2$) and Complex Phase ($\arg\psi$).
 
+### 3. Entangled Spins & Bell's Inequality (`?exp=bell-chsh`)
+- **2-Qubit Werner & LHV Kernel (Rust/WASM):** Exact analytical correlations and stateful Monte Carlo CHSH sampling comparing a quantum singlet Werner state ($\rho(p)$, $E = -p\cos\Delta\theta$, $|S| \le 2\sqrt{2}$) against a classical shared-axis hidden-variable source ($|S| \le 2$).
+- **Interactive Optical Bench (WebGL2):** Drag Alice and Bob's Stern–Gerlach analyzer rings directly on the canvas, sweep entanglement purity across the Werner threshold $p = 1/\sqrt{2} \approx 0.707$, and watch live $|S| \pm \sigma_S$ statistics alongside no-signaling 50/50 marginals.
+
+### 4. Special Relativity: Time Dilation & Aberration (`?exp=special-relativity`)
+- **Poincaré–Lorentz & Twin Mission Kernel (Rust/WASM):** Exact $\gamma$, rapidity, contracted corridor length $L = L_0/\gamma$, Doppler factors $D_\pm$, aberration headlight cone $\theta_{1/2} = \arccos(\beta)$, muon survival boost, and a 4-quarter constant-proper-acceleration Twin Round-Trip integrator.
+- **Dual-Mode WebGL2 Viewport:** Switch between a first-person *Pilot Optical View* (per-pixel inverse aberration + blackbody Doppler shift + $90^\circ$ rest-equator cone ring) and a *Dual-Frame Split ($S$ / $S'$)* with transverse photon light-clocks, plus a toggleable Minkowski $(x, ct)$ spacetime diagram.
+
 ## Tech Stack
 
 | Layer | Technology |

@@ -4,8 +4,10 @@ import {
   Atom,
   Beaker,
   Clock3,
+  Link2,
   Orbit,
   Play,
+  Rocket,
   X,
 } from 'lucide-react';
 import InstrumentPreview from './InstrumentPreview';
@@ -131,19 +133,95 @@ const EXPERIMENTS: ExperimentSpec[] = [
       },
     ],
   },
+  {
+    id: 'bell-chsh',
+    moduleCode: 'MOD-03 · QI',
+    shortTitle: "Bell's Inequality (CHSH)",
+    solverLabel: '2-Qubit Werner + Monte Carlo',
+    description:
+      'Rotate Alice and Bob’s Stern–Gerlach analyzers on entangled singlet pairs. Compare quantum non-locality (|S| = 2√2) against classical hidden variables (|S| ≤ 2).',
+    accentText: 'text-emerald-300',
+    accentBorder: 'hover:border-emerald-400/50 focus-visible:outline-emerald-400',
+    accentIconBg: 'bg-emerald-500/10 ring-emerald-400/25',
+    accentRecent: 'border-emerald-400/45 bg-emerald-500/10',
+    launchButton:
+      'bg-emerald-400 text-slate-950 hover:bg-emerald-300 focus-visible:outline-emerald-300',
+    icon: <Link2 className="w-5 h-5 text-emerald-300" aria-hidden="true" />,
+    specPills: [
+      'Werner ρ(p) · |Ψ⁻⟩',
+      '|S| ≤ 2 vs 2√2 ≈ 2.83',
+      'Drag Analyzers',
+      'No-Signaling 50/50',
+    ],
+    presets: [
+      {
+        id: 'tsirelson',
+        label: 'Max Violation',
+        params: 'Quantum · p = 1.00 · |S| = 2.83',
+      },
+      {
+        id: 'lhv-ceiling',
+        label: 'Hidden-Var Test',
+        params: 'Classical λ · |S| → 2.00 ceiling',
+      },
+      {
+        id: 'anti-aligned',
+        label: 'EPR Anti-Aligned',
+        params: 'a = b = 0° · E = −1.00 opposite',
+      },
+      {
+        id: 'werner-threshold',
+        label: 'Noise Threshold',
+        params: 'p = 0.71 · 1/√2 boundary',
+      },
+    ],
+  },
+  {
+    id: 'special-relativity',
+    moduleCode: 'MOD-04 · SR',
+    shortTitle: 'Special Relativity',
+    solverLabel: 'Lorentz + Aberration Shader',
+    description:
+      'Pilot a relativistic ship up to 0.995c through aberrated Doppler-shifted starlight, compare S vs. S′ light-clocks, and fly a Twin Paradox round-trip.',
+    accentText: 'text-amber-300',
+    accentBorder: 'hover:border-amber-400/50 focus-visible:outline-amber-400',
+    accentIconBg: 'bg-amber-500/10 ring-amber-400/25',
+    accentRecent: 'border-amber-400/45 bg-amber-500/10',
+    launchButton:
+      'bg-amber-400 text-slate-950 hover:bg-amber-300 focus-visible:outline-amber-300',
+    icon: <Rocket className="w-5 h-5 text-amber-300" aria-hidden="true" />,
+    specPills: [
+      'γ = (1 − β²)⁻¹/²',
+      'Aberration + Doppler',
+      "Dual Frame S / S'",
+      'Minkowski Twin Trip',
+    ],
+    presets: [
+      {
+        id: 'headlight-cone',
+        label: 'Starflight 0.90c',
+        params: 'γ = 2.29 · θ½ = 25.8° cone',
+      },
+      {
+        id: 'muon-transit',
+        label: 'Muon Survival',
+        params: 'β = 0.994c · γ = 9.14 decay',
+      },
+      {
+        id: 'terrell-gates',
+        label: 'Frame Contraction',
+        params: "β = 0.85c · Dual S / S' view",
+      },
+      {
+        id: 'twin-paradox',
+        label: 'Twin Paradox',
+        params: 'β_max = 0.95c · 12 ly round trip',
+      },
+    ],
+  },
 ];
 
 const UPCOMING = [
-  {
-    code: 'MOD-03 · QI',
-    title: "Bell's Inequality (CHSH Game)",
-    desc: 'Entangled singlet spins demonstrating quantum non-locality beyond local hidden-variable bounds (S = 2√2 > 2).',
-  },
-  {
-    code: 'MOD-04 · SR',
-    title: 'Special Relativity: Time Dilation',
-    desc: 'Aberration, Doppler shift, Lorentz contraction, and twin-clock lag up to 0.99c.',
-  },
   {
     code: 'MOD-05 · QED',
     title: 'Casimir Vacuum Fluctuations',
@@ -248,7 +326,7 @@ const Laboratory: React.FC<LaboratoryProps> = ({
 
       const key = event.key;
 
-      if (key === '1' || key === '2') {
+      if (/^[1-4]$/.test(key)) {
         const exp = EXPERIMENTS[Number(key) - 1];
         if (exp) {
           event.preventDefault();
@@ -277,9 +355,9 @@ const Laboratory: React.FC<LaboratoryProps> = ({
   const resumeLabel = lastSession ? resolveSessionLabel(lastSession) : null;
 
   return (
-    <div className="min-h-dvh lg:h-dvh w-screen lg:overflow-hidden bg-[#05070d] text-white font-sans flex flex-col">
+    <div className="min-h-dvh w-full overflow-x-hidden bg-[#05070d] text-white font-sans flex flex-col">
       {/* Compact Top Application Bar (48px) */}
-      <header className="h-12 shrink-0 px-3 sm:px-5 border-b border-white/10 bg-[#080c16]/95 backdrop-blur-md flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-30 h-12 shrink-0 px-3 sm:px-5 border-b border-white/10 bg-[#080c16]/95 backdrop-blur-md flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex items-center justify-center w-7 h-7 rounded-lg bg-gradient-to-br from-cyan-500/25 via-indigo-500/25 to-purple-500/25 ring-1 ring-white/15 shrink-0">
             <Beaker className="w-4 h-4 text-cyan-300" aria-hidden="true" />
@@ -342,8 +420,8 @@ const Laboratory: React.FC<LaboratoryProps> = ({
         </div>
       </header>
 
-      {/* Direct-Launch Dual-Instrument Workspace */}
-      <main className="flex-1 min-h-0 p-3 sm:p-4 lg:p-5 grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4 lg:gap-5 lg:overflow-hidden bg-[radial-gradient(ellipse_at_top_left,rgba(34,211,238,0.06),transparent_50%),radial-gradient(ellipse_at_bottom_right,rgba(168,85,247,0.06),transparent_50%)]">
+      {/* Direct-Launch 2×2 Instrument Workspace */}
+      <main className="flex-1 p-3 sm:p-4 lg:p-5 grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4 lg:gap-5 bg-[radial-gradient(ellipse_at_top_left,rgba(34,211,238,0.06),transparent_50%),radial-gradient(ellipse_at_bottom_right,rgba(168,85,247,0.06),transparent_50%)]">
         {EXPERIMENTS.map((exp, idx) => {
           const headingId = `${idPrefix}-exp-${exp.id}`;
           const isRecentExperiment = lastSession?.exp === exp.id && !lastSession.preset;

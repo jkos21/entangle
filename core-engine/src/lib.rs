@@ -1,5 +1,7 @@
+mod bell;
 mod kerr;
 mod quantum;
+mod relativity;
 
 use wasm_bindgen::prelude::*;
 
@@ -152,4 +154,88 @@ impl Default for QuantumWaveSim {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Compute exact Bell/CHSH analytical telemetry (10 values in fixed order).
+#[wasm_bindgen]
+pub fn compute_bell_telemetry(
+    mode: u8,
+    a_deg: f64,
+    a_prime_deg: f64,
+    b_deg: f64,
+    b_prime_deg: f64,
+    purity: f64,
+) -> Vec<f64> {
+    bell::compute_bell_metrics(mode, a_deg, a_prime_deg, b_deg, b_prime_deg, purity).to_vec()
+}
+
+/// WebAssembly wrapper around the two-qubit Bell/CHSH Monte Carlo simulator.
+#[wasm_bindgen]
+pub struct BellChshSim {
+    core: bell::BellSimCore,
+}
+
+#[wasm_bindgen]
+impl BellChshSim {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> BellChshSim {
+        BellChshSim {
+            core: bell::BellSimCore::new(),
+        }
+    }
+
+    pub fn configure(
+        &mut self,
+        mode: u8,
+        a_deg: f64,
+        a_prime_deg: f64,
+        b_deg: f64,
+        b_prime_deg: f64,
+        purity: f64,
+    ) {
+        self.core
+            .configure(mode, a_deg, a_prime_deg, b_deg, b_prime_deg, purity);
+    }
+
+    pub fn clear(&mut self) {
+        self.core.clear();
+    }
+
+    pub fn sample_trials(&mut self, count: usize, chsh_round_robin: bool) -> Vec<f32> {
+        self.core.sample_trials(count, chsh_round_robin)
+    }
+
+    pub fn counts_ptr(&self) -> *const u32 {
+        self.core.counts_ptr()
+    }
+
+    pub fn counts_len(&self) -> usize {
+        self.core.counts_len()
+    }
+
+    pub fn empirical_stats(&self) -> Vec<f64> {
+        self.core.empirical_stats().to_vec()
+    }
+}
+
+impl Default for BellChshSim {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Compute exact Special Relativity telemetry (12 values in fixed order).
+#[wasm_bindgen]
+pub fn compute_sr_telemetry(beta: f64, rest_length: f64, proper_lifetime: f64) -> Vec<f64> {
+    relativity::compute_sr_metrics(beta, rest_length, proper_lifetime).to_vec()
+}
+
+/// Evaluate exact 4-quarter constant-proper-acceleration Twin Round-Trip state (8 values).
+#[wasm_bindgen]
+pub fn compute_twin_mission_state(
+    progress: f64,
+    peak_beta: f64,
+    target_dist_ly: f64,
+) -> Vec<f64> {
+    relativity::compute_twin_mission(progress, peak_beta, target_dist_ly).to_vec()
 }

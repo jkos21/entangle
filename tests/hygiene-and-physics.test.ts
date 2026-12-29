@@ -4,8 +4,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  BellChshSim,
   QuantumWaveSim,
+  compute_bell_telemetry,
   compute_kerr_telemetry,
+  compute_sr_telemetry,
+  compute_twin_mission_state,
   initSync,
   quantum_visibility,
   quantum_wkb_transmission,
@@ -190,4 +194,71 @@ test('blackhole shader invariants: zoom-out accuracy, Velocity-Verlet, and mobil
   assert.match(source, /hotspotBoost/, 'expected orbiting disk flare hotspots');
   assert.match(source, /shockPulse/, 'expected outward relativistic jet shock pulses');
   assert.match(source, /skyDriftRate/, 'expected lensed sky drift when unpaused');
+});
+
+test('WASM integration: BellChshSim Tsirelson bound, LHV ceiling, and Werner threshold', () => {
+  const wasmBytes = fs.readFileSync(WASM_PATH);
+  const exports = initSync({ module: wasmBytes });
+
+  const qm = compute_bell_telemetry(0, 0, 90, 45, 135, 1.0);
+  assert.equal(qm.length, 10);
+  assert.ok(Math.abs(qm[5] - 2 * Math.SQRT2) < 1e-8, `expected Tsirelson 2√2, got ${qm[5]}`);
+  assert.equal(qm[9], 1.0);
+
+  const lhv = compute_bell_telemetry(1, 0, 90, 45, 135, 1.0);
+  assert.ok(Math.abs(lhv[5] - 2.0) < 1e-8, `expected LHV ceiling 2.0, got ${lhv[5]}`);
+  assert.equal(lhv[9], 0.0);
+
+  const atWerner = compute_bell_telemetry(0, 0, 90, 45, 135, Math.SQRT1_2);
+  assert.ok(Math.abs(atWerner[5] - 2.0) < 1e-8);
+  assert.equal(atWerner[9], 0.0);
+
+  const sim = new BellChshSim();
+  try {
+    sim.configure(0, 0, 90, 45, 135, 1.0);
+    const recent = sim.sample_trials(12000, true);
+    assert.equal(recent.length, 24 * 3);
+    assert.equal(sim.counts_len(), 16);
+    const counts = new Uint32Array(exports.memory.buffer, sim.counts_ptr(), sim.counts_len());
+    const sum = counts.reduce((a, b) => a + b, 0);
+    assert.equal(sum, 12000);
+    const stats = sim.empirical_stats();
+    assert.ok(Math.abs(stats[5] - 2 * Math.SQRT2) < 0.1, `empirical |S_hat|=${stats[5]}`);
+    assert.ok(Math.abs(stats[8] - 0.5) < 0.03);
+    assert.ok(Math.abs(stats[9] - 0.5) < 0.03);
+  } finally {
+    sim.free();
+  }
+});
+
+test('WASM integration: Special Relativity Lorentz kinematics and Twin round-trip', () => {
+  const wasmBytes = fs.readFileSync(WASM_PATH);
+  initSync({ module: wasmBytes });
+
+  const sr = compute_sr_telemetry(0.8, 12.0, 2.2);
+  assert.equal(sr.length, 12);
+  assert.ok(Math.abs(sr[1] - 5 / 3) < 1e-8, `expected gamma=5/3, got ${sr[1]}`);
+  assert.ok(Math.abs(sr[3] - 7.2) < 1e-8, `expected L=7.2, got ${sr[3]}`);
+  assert.ok(Math.abs(sr[6] * sr[7] - 1.0) < 1e-10, 'expected D+ * D- == 1');
+  assert.ok(
+    Math.abs(sr[4] * sr[4] - 12.0 * 12.0 - sr[5] * sr[5]) < 1e-7,
+    'expected invariant spacetime interval',
+  );
+
+  const muon = compute_sr_telemetry(0.994, 15.0, 2.2);
+  assert.ok(muon[11] > muon[10] * 10, 'relativistic muon survival should dwarf classical');
+
+  const mid = compute_twin_mission_state(0.5, 0.95, 12.0);
+  assert.equal(mid.length, 8);
+  assert.ok(Math.abs(mid[2] - 12.0) < 1e-8, 'twin ship should reach target distance at progress=0.5');
+  assert.ok(Math.abs(mid[3]) < 1e-8, 'twin ship should be momentarily at rest at turnaround');
+  assert.ok(mid[7] < mid[6], 'ship proper round-trip time must be less than Earth time');
+});
+
+test('bellStage and lorentzCorridor shaders compile cleanly as #version 300 es without fwidth()', () => {
+  for (const name of ['bellStage.ts', 'lorentzCorridor.ts']) {
+    const src = fs.readFileSync(path.join(ROOT, 'src', 'components', 'shaders', name), 'utf8');
+    assert.match(src, /#version 300 es/, `${name} must declare #version 300 es`);
+    assert.doesNotMatch(src, /fwidth\s*\(/, `${name} must not use fwidth()`);
+  }
 });

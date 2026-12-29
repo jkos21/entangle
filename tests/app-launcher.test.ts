@@ -35,21 +35,41 @@ test('launcher preset IDs are subsets of simulator PRESETS', () => {
     path.join(ROOT, 'src', 'components', 'QuantumWaveLab.tsx'),
     'utf8',
   );
+  const bellSrc = fs.readFileSync(
+    path.join(ROOT, 'src', 'components', 'BellInequalityLab.tsx'),
+    'utf8',
+  );
+  const srSrc = fs.readFileSync(
+    path.join(ROOT, 'src', 'components', 'SpecialRelativityLab.tsx'),
+    'utf8',
+  );
 
   const kerrValid = new Set(extractPresetIds(kerrSrc));
   const quantumValid = new Set(extractPresetIds(quantumSrc));
+  const bellValid = new Set(extractPresetIds(bellSrc));
+  const srValid = new Set(extractPresetIds(srSrc));
 
   const labKerr = extractLauncherPresetIds(labSrc, 'kerr-lensing');
   const labQuantum = extractLauncherPresetIds(labSrc, 'quantum-wave');
+  const labBell = extractLauncherPresetIds(labSrc, 'bell-chsh');
+  const labSr = extractLauncherPresetIds(labSrc, 'special-relativity');
 
   assert.ok(labKerr.length >= 1, 'expected at least one Kerr launcher preset');
   assert.ok(labQuantum.length >= 1, 'expected at least one Quantum launcher preset');
+  assert.ok(labBell.length >= 1, 'expected at least one Bell launcher preset');
+  assert.ok(labSr.length >= 1, 'expected at least one Special Relativity launcher preset');
 
   for (const id of labKerr) {
     assert.ok(kerrValid.has(id), `Kerr launcher preset '${id}' missing from GravitationalLensing.tsx`);
   }
   for (const id of labQuantum) {
     assert.ok(quantumValid.has(id), `Quantum launcher preset '${id}' missing from QuantumWaveLab.tsx`);
+  }
+  for (const id of labBell) {
+    assert.ok(bellValid.has(id), `Bell launcher preset '${id}' missing from BellInequalityLab.tsx`);
+  }
+  for (const id of labSr) {
+    assert.ok(srValid.has(id), `Special Relativity launcher preset '${id}' missing from SpecialRelativityLab.tsx`);
   }
 });
 

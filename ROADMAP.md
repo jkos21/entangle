@@ -42,12 +42,10 @@ This roadmap tracks both the stabilization of **Entangle** for public release an
 ## Phase 3: Upcoming Physics Sandboxes
 
 ### 1. Entangled Spins & Bell's Inequality (CHSH Game)
-- **The Sandbox:** Two spin-$\frac{1}{2}$ particles emitted in the singlet state $|\Psi^-\rangle$ to Alice and Bob's rotatable Stern–Gerlach analyzers.
-- **The Math:** Quantum correlation $E(\theta_a, \theta_b) = -\cos(\theta_a - \theta_b)$ and CHSH parameter $S = 2\sqrt{2} > 2$ violating local hidden-variable bounds.
+- [x] **Shipped (`?exp=bell-chsh`):** Two spin-$\frac{1}{2}$ particles emitted in the Werner singlet state $|\Psi^-\rangle$ (or classical LHV $\lambda$ source) toward Alice and Bob's draggable Stern–Gerlach analyzers, live CHSH $|S| \pm \sigma_S$ gauge vs. $2\sqrt{2} > 2$, Werner threshold $p = 1/\sqrt{2}$, and no-signaling 50/50 marginal readout.
 
 ### 2. Special Relativity: Time Dilation & Length Contraction
-- **The Sandbox:** A relativistic spacecraft traveling past a stationary planet network with velocity $v/c \to 0.99$.
-- **The Math:** Lorentz factor $\gamma = (1 - v^2/c^2)^{-1/2}$, relativistic aberration, Doppler shift, time dilation $t' = t\gamma$, and length contraction $L = L_0 / \gamma$.
+- [x] **Shipped (`?exp=special-relativity`):** Relativistic starflight optical view with per-pixel aberration, Doppler shift, and headlight beaming up to $0.995c$, Dual-Frame Split ($S$ / $S'$) with transverse photon light-clocks, muon survival comparison, and a 4-quarter Twin Paradox round-trip with live Minkowski $(x, ct)$ diagram.
 
 ### 3. Quantum Field Theory (QFT): The Casimir Effect
 - **The Sandbox:** Parallel conducting plates suspended in a quantized vacuum fluctuation field with variable separation $d$.

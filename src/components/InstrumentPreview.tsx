@@ -30,6 +30,20 @@ const PREVIEW_META: Record<ExperimentId, PreviewMeta> = {
     accentClass: 'text-purple-300 border-purple-400/30 bg-purple-950/60',
     badgeText: 'η = 0.00 · Born |ψ|² Profile',
   },
+  'bell-chsh': {
+    ariaLabel:
+      'Animated Bell inequality schematic showing an EPR singlet source emitting counter-propagating spin pairs toward Alice and Bob rotatable Stern-Gerlach analyzer rings with coincidence correlation arc.',
+    hudTag: 'CHSH MONTE CARLO · Rust/WASM',
+    accentClass: 'text-emerald-300 border-emerald-400/30 bg-emerald-950/60',
+    badgeText: '|S| = 2√2 · Werner |Ψ⁻⟩',
+  },
+  'special-relativity': {
+    ariaLabel:
+      'Animated special relativity schematic showing forward relativistic aberration compressing starfield rings into a cyan headlight cone alongside contracted frame markers and proper time dilation.',
+    hudTag: 'LORENTZ KINEMATICS · #version 300 es',
+    accentClass: 'text-amber-300 border-amber-400/30 bg-amber-950/60',
+    badgeText: 'β = 0.90c · γ = 2.29',
+  },
 };
 
 function drawReticle(
@@ -449,6 +463,183 @@ function drawQuantumSchematic(
   drawReticle(ctx, w, h, 'rgba(192, 132, 252, 0.45)');
 }
 
+function drawBellSchematic(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  t: number,
+) {
+  const bg = ctx.createRadialGradient(w * 0.5, h * 0.5, 10, w * 0.5, h * 0.5, Math.max(w, h) * 0.65);
+  bg.addColorStop(0, '#091f1d');
+  bg.addColorStop(0.55, '#050c12');
+  bg.addColorStop(1, '#04060c');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  drawGrid(ctx, w, h);
+
+  const cx = w * 0.5;
+  const cy = h * 0.52;
+  const offset = Math.min(w * 0.30, 145);
+  const aliceX = cx - offset;
+  const bobX = cx + offset;
+  const r = Math.min(h * 0.22, 34);
+
+  // Beamline guide
+  ctx.save();
+  ctx.strokeStyle = 'rgba(52, 211, 153, 0.32)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(aliceX, cy);
+  ctx.lineTo(bobX, cy);
+  ctx.stroke();
+
+  // Pulsing coincidence arc
+  const arcPulse = 0.35 + 0.5 * Math.pow(0.5 + 0.5 * Math.sin(t * 2.6), 2);
+  ctx.strokeStyle = `rgba(52, 211, 153, ${arcPulse.toFixed(2)})`;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(aliceX, cy - r * 0.6);
+  ctx.quadraticCurveTo(cx, cy - r * 2.1, bobX, cy - r * 0.6);
+  ctx.stroke();
+
+  // Travelling counter-propagating spin packets
+  for (let i = 0; i < 3; i++) {
+    const phase = (t * 0.6 + i / 3) % 1;
+    const dx = phase * (offset - r);
+    const alpha = Math.sin(phase * Math.PI);
+    ctx.fillStyle = `rgba(110, 231, 183, ${(0.85 * alpha).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(cx - dx, cy, 3.2, 0, Math.PI * 2);
+    ctx.arc(cx + dx, cy, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // EPR Source diamond
+  ctx.fillStyle = 'rgba(52, 211, 153, 0.9)';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 8);
+  ctx.lineTo(cx + 8, cy);
+  ctx.lineTo(cx, cy + 8);
+  ctx.lineTo(cx - 8, cy);
+  ctx.closePath();
+  ctx.fill();
+
+  // Analyzer rings & rotating needles
+  const drawDial = (x: number, angle: number, color: string) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(x, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const nx = Math.sin(angle) * r * 0.8;
+    const ny = -Math.cos(angle) * r * 0.8;
+    ctx.strokeStyle = '#ecfeff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x - nx, cy - ny);
+    ctx.lineTo(x + nx, cy + ny);
+    ctx.stroke();
+    ctx.fillStyle = '#34d399';
+    ctx.beginPath();
+    ctx.arc(x + nx, cy + ny, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  };
+
+  drawDial(aliceX, Math.sin(t * 0.5) * 0.35, 'rgba(34, 211, 238, 0.8)');
+  drawDial(bobX, Math.PI / 4 + Math.cos(t * 0.45) * 0.25, 'rgba(52, 211, 153, 0.8)');
+  ctx.restore();
+
+  ctx.save();
+  ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.82)';
+  ctx.fillText('Alice (a, a′)', 22, h - 32);
+  ctx.fillStyle = 'rgba(52, 211, 153, 0.92)';
+  ctx.fillText('E(Δθ) = −p cos Δθ', 22, h - 18);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(251, 191, 36, 0.9)';
+  ctx.fillText('CHSH |S| ≤ 2 < 2√2', w - 22, h - 18);
+  ctx.restore();
+
+  drawReticle(ctx, w, h, 'rgba(52, 211, 153, 0.45)');
+}
+
+function drawRelativitySchematic(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  t: number,
+) {
+  const bg = ctx.createRadialGradient(w * 0.5, h * 0.5, 8, w * 0.5, h * 0.5, Math.max(w, h) * 0.65);
+  bg.addColorStop(0, '#1e1609');
+  bg.addColorStop(0.5, '#090b12');
+  bg.addColorStop(1, '#04060c');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  drawGrid(ctx, w, h);
+
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  const baseR = Math.min(w, h) * 0.42;
+
+  ctx.save();
+  // Animated aberrated corridor rings rushing toward viewer
+  for (let i = 0; i < 6; i++) {
+    const z = (i / 6 + (t * 0.35) % (1 / 6));
+    const radius = Math.pow(z, 1.85) * baseR * 1.45 + 6;
+    const alpha = Math.sin(z * Math.PI) * 0.72;
+    const rCol = Math.round(130 + 125 * (1 - z));
+    const gCol = Math.round(220 - 45 * (1 - z));
+    const bCol = Math.round(255 - 120 * (1 - z));
+    ctx.strokeStyle = `rgba(${rCol}, ${gCol}, ${bCol}, ${alpha.toFixed(2)})`;
+    ctx.lineWidth = 1.1 + z * 1.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Highlighted 90° rest-equator cone
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([4, 3]);
+  ctx.beginPath();
+  ctx.arc(cx, cy, baseR * 0.48, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Forward velocity crosshair
+  ctx.strokeStyle = 'rgba(253, 224, 71, 0.7)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(cx - 12, cy);
+  ctx.lineTo(cx - 4, cy);
+  ctx.moveTo(cx + 4, cy);
+  ctx.lineTo(cx + 12, cy);
+  ctx.moveTo(cx, cy - 12);
+  ctx.lineTo(cx, cy - 4);
+  ctx.moveTo(cx, cy + 4);
+  ctx.lineTo(cx, cy + 12);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(251, 191, 36, 0.92)';
+  ctx.fillText('θ½ = arccos(β) = 25.8°', 22, h - 32);
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.82)';
+  ctx.fillText('L = L₀ / γ · Δt = γ Δτ', 22, h - 18);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(103, 232, 249, 0.9)';
+  ctx.fillText('D₊ = 4.36×', w - 22, h - 18);
+  ctx.restore();
+
+  drawReticle(ctx, w, h, 'rgba(251, 191, 36, 0.45)');
+}
+
 const InstrumentPreview: React.FC<InstrumentPreviewProps> = ({
   experimentId,
   instrumentTitle,
@@ -497,8 +688,12 @@ const InstrumentPreview: React.FC<InstrumentPreviewProps> = ({
       lastElapsed = safeT;
       if (experimentId === 'kerr-lensing') {
         drawKerrSchematic(ctx, width, height, safeT);
-      } else {
+      } else if (experimentId === 'quantum-wave') {
         drawQuantumSchematic(ctx, width, height, safeT);
+      } else if (experimentId === 'bell-chsh') {
+        drawBellSchematic(ctx, width, height, safeT);
+      } else {
+        drawRelativitySchematic(ctx, width, height, safeT);
       }
     };
 
@@ -530,7 +725,7 @@ const InstrumentPreview: React.FC<InstrumentPreviewProps> = ({
   return (
     <div
       ref={containerRef}
-      className="group relative w-full h-44 sm:h-52 lg:h-auto lg:flex-1 lg:min-h-[180px] rounded-xl overflow-hidden border border-white/12 bg-[#04060c] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+      className="group relative w-full h-40 sm:h-44 lg:h-44 rounded-xl overflow-hidden border border-white/12 bg-[#04060c] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
     >
       <canvas
         ref={canvasRef}

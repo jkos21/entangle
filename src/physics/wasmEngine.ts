@@ -1,13 +1,25 @@
 import initWasm, {
+  BellChshSim,
   QuantumWaveSim,
+  compute_bell_telemetry,
   compute_kerr_telemetry,
+  compute_sr_telemetry,
+  compute_twin_mission_state,
   kerr_ergosphere_rs,
   quantum_visibility,
   quantum_wkb_transmission,
   trace_equatorial_rays,
   type InitOutput,
 } from '../../core-engine/pkg/core_engine.js';
-import type { EquatorialRay, KerrTelemetryData, RayOutcome } from '../types/experiments';
+import type {
+  BellEmpiricalStats,
+  BellTelemetryData,
+  EquatorialRay,
+  KerrTelemetryData,
+  RayOutcome,
+  SrTelemetryData,
+  TwinMissionState,
+} from '../types/experiments';
 
 /** Canonical neutron star radius in Schwarzschild radii (R_NS = 2.40 r_s). */
 export const NEUTRON_STAR_RADIUS_RS = 2.4;
@@ -163,7 +175,255 @@ export function getHistogramView(sim: QuantumWaveSim): Uint32Array {
   return new Uint32Array(mem.buffer, sim.histogram_ptr(), sim.histogram_len());
 }
 
+function wrapAbsDelta(thetaA: number, thetaB: number): number {
+  const twoPi = 2 * Math.PI;
+  const d = (((thetaA - thetaB) % twoPi) + twoPi) % twoPi;
+  return d > Math.PI ? twoPi - d : d;
+}
+
+/** Exact analytical fallback for Bell/CHSH telemetry before WASM resolves. */
+export function fallbackBellTelemetry(
+  mode: number,
+  aDeg: number,
+  aPrimeDeg: number,
+  bDeg: number,
+  bPrimeDeg: number,
+  purity: number,
+): BellTelemetryData {
+  const p = Math.min(1, Math.max(0, purity));
+  const deg = Math.PI / 180;
+  const corr = (ta: number, tb: number) =>
+    mode === 1
+      ? p * (-1 + (2 * wrapAbsDelta(ta, tb)) / Math.PI)
+      : -p * Math.cos(ta - tb);
+
+  const a = aDeg * deg;
+  const ap = aPrimeDeg * deg;
+  const b = bDeg * deg;
+  const bp = bPrimeDeg * deg;
+  const e00 = corr(a, b);
+  const e01 = corr(a, bp);
+  const e10 = corr(ap, b);
+  const e11 = corr(ap, bp);
+  const sSigned = e00 - e01 + e10 + e11;
+  const sAbs = Math.abs(sSigned);
+
+  return {
+    e00,
+    e01,
+    e10,
+    e11,
+    sSigned,
+    sAbs,
+    pSameAB: 0.5 * (1 + e00),
+    pOppAB: 0.5 * (1 - e00),
+    wernerThreshold: Math.SQRT1_2,
+    violates: sAbs > 2 + 1e-9,
+  };
+}
+
+/** Query exact Bell/CHSH analytical telemetry directly from Rust/WASM. */
+export function getBellTelemetry(
+  mode: number,
+  aDeg: number,
+  aPrimeDeg: number,
+  bDeg: number,
+  bPrimeDeg: number,
+  purity: number,
+): BellTelemetryData {
+  if (!wasmExports) {
+    return fallbackBellTelemetry(mode, aDeg, aPrimeDeg, bDeg, bPrimeDeg, purity);
+  }
+  const v = compute_bell_telemetry(mode, aDeg, aPrimeDeg, bDeg, bPrimeDeg, purity);
+  return {
+    e00: v[0],
+    e01: v[1],
+    e10: v[2],
+    e11: v[3],
+    sSigned: v[4],
+    sAbs: v[5],
+    pSameAB: v[6],
+    pOppAB: v[7],
+    wernerThreshold: v[8],
+    violates: v[9] > 0.5,
+  };
+}
+
+/** Construct a fresh zero-copy Uint32 view of the 16-entry CHSH coincidence tally buffer. */
+export function getBellCountsView(sim: BellChshSim): Uint32Array {
+  const mem = getWasmMemory();
+  return new Uint32Array(mem.buffer, sim.counts_ptr(), sim.counts_len());
+}
+
+/** Read empirical CHSH statistics from the stateful WASM Monte Carlo simulator. */
+export function getBellEmpiricalStats(sim: BellChshSim): BellEmpiricalStats {
+  const v = sim.empirical_stats();
+  return {
+    e0Hat: v[0],
+    e1Hat: v[1],
+    e2Hat: v[2],
+    e3Hat: v[3],
+    sSignedHat: v[4],
+    sAbsHat: v[5],
+    sigmaS: v[6],
+    totalTrials: v[7],
+    aliceUpFrac: v[8],
+    bobUpFrac: v[9],
+  };
+}
+
+/** Exact analytical fallback for Special Relativity telemetry before WASM resolves. */
+export function fallbackSrTelemetry(
+  betaIn: number,
+  restLength: number,
+  properLifetime: number,
+): SrTelemetryData {
+  const beta = Math.min(0.9995, Math.max(0, betaIn));
+  const l0 = Math.max(0.1, restLength);
+  const tau0 = Math.max(0.05, properLifetime);
+  const oneMinusB2 = Math.max(1e-12, (1 - beta) * (1 + beta));
+  const gamma = 1 / Math.sqrt(oneMinusB2);
+  const rapidity = 0.5 * Math.log((1 + beta) / (1 - beta));
+  const contractedLength = l0 / gamma;
+  const effBeta = Math.max(1e-6, beta);
+  const coordTransit = l0 / effBeta;
+  const properTransit = contractedLength / effBeta;
+
+  return {
+    beta,
+    gamma,
+    rapidity,
+    contractedLength,
+    coordTransit,
+    properTransit,
+    dopplerForward: Math.sqrt((1 + beta) / (1 - beta)),
+    dopplerRear: Math.sqrt((1 - beta) / (1 + beta)),
+    dopplerTransverse: 1 / gamma,
+    headlightHalfAngleDeg: (Math.acos(beta) * 180) / Math.PI,
+    survivalClassical: beta < 1e-5 ? 0 : Math.exp(-coordTransit / tau0),
+    survivalRelativistic: beta < 1e-5 ? 0 : Math.exp(-properTransit / tau0),
+  };
+}
+
+/** Query exact Special Relativity kinematics directly from Rust/WASM. */
+export function getSrTelemetry(
+  beta: number,
+  restLength: number,
+  properLifetime: number,
+): SrTelemetryData {
+  if (!wasmExports) {
+    return fallbackSrTelemetry(beta, restLength, properLifetime);
+  }
+  const v = compute_sr_telemetry(beta, restLength, properLifetime);
+  return {
+    beta: v[0],
+    gamma: v[1],
+    rapidity: v[2],
+    contractedLength: v[3],
+    coordTransit: v[4],
+    properTransit: v[5],
+    dopplerForward: v[6],
+    dopplerRear: v[7],
+    dopplerTransverse: v[8],
+    headlightHalfAngleDeg: v[9],
+    survivalClassical: v[10],
+    survivalRelativistic: v[11],
+  };
+}
+
+/** Exact analytical fallback for the 4-quarter Twin Round-Trip state before WASM resolves. */
+export function fallbackTwinMissionState(
+  progress: number,
+  peakBetaIn: number,
+  targetDistLy: number,
+): TwinMissionState {
+  const bMax = Math.min(0.995, Math.max(0.05, peakBetaIn));
+  const d = Math.max(0.5, targetDistLy);
+  const prog = Math.min(1, Math.max(0, progress));
+  const gammaMax = 1 / Math.sqrt((1 - bMax) * (1 + bMax));
+  const uMax = bMax * gammaMax;
+  const a0 = Math.max(1e-9, (2 * (gammaMax - 1)) / d);
+  const tQ = uMax / a0;
+  const tauQ = Math.asinh(uMax) / a0;
+  const totalEarth = 4 * tQ;
+  const totalShip = 4 * tauQ;
+  const t = prog * totalEarth;
+
+  let shipTime: number;
+  let shipPos: number;
+  let instBeta: number;
+  let instGamma: number;
+
+  if (t <= tQ) {
+    const u = a0 * t;
+    const g = Math.sqrt(1 + u * u);
+    shipTime = Math.asinh(u) / a0;
+    shipPos = (g - 1) / a0;
+    instBeta = u / g;
+    instGamma = g;
+  } else if (t <= 2 * tQ) {
+    const rem = Math.max(0, 2 * tQ - t);
+    const u = a0 * rem;
+    const g = Math.sqrt(1 + u * u);
+    shipTime = 2 * tauQ - Math.asinh(u) / a0;
+    shipPos = d - (g - 1) / a0;
+    instBeta = u / g;
+    instGamma = g;
+  } else if (t <= 3 * tQ) {
+    const dt = Math.max(0, t - 2 * tQ);
+    const u = a0 * dt;
+    const g = Math.sqrt(1 + u * u);
+    shipTime = 2 * tauQ + Math.asinh(u) / a0;
+    shipPos = d - (g - 1) / a0;
+    instBeta = -u / g;
+    instGamma = g;
+  } else {
+    const rem = Math.max(0, 4 * tQ - t);
+    const u = a0 * rem;
+    const g = Math.sqrt(1 + u * u);
+    shipTime = 4 * tauQ - Math.asinh(u) / a0;
+    shipPos = (g - 1) / a0;
+    instBeta = -u / g;
+    instGamma = g;
+  }
+
+  const earthSim = Math.min(totalEarth, Math.max(0, t - instBeta * shipPos));
+  return {
+    earthTime: t,
+    shipTime,
+    shipPos,
+    instBeta,
+    instGamma,
+    earthSim,
+    totalEarth,
+    totalShip,
+  };
+}
+
+/** Query exact 4-quarter Twin Round-Trip state directly from Rust/WASM. */
+export function getTwinMissionState(
+  progress: number,
+  peakBeta: number,
+  targetDistLy: number,
+): TwinMissionState {
+  if (!wasmExports) {
+    return fallbackTwinMissionState(progress, peakBeta, targetDistLy);
+  }
+  const v = compute_twin_mission_state(progress, peakBeta, targetDistLy);
+  return {
+    earthTime: v[0],
+    shipTime: v[1],
+    shipPos: v[2],
+    instBeta: v[3],
+    instGamma: v[4],
+    earthSim: v[5],
+    totalEarth: v[6],
+    totalShip: v[7],
+  };
+}
+
 export {
+  BellChshSim,
   QuantumWaveSim,
   kerr_ergosphere_rs,
   quantum_visibility,

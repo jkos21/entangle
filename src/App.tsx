@@ -3,6 +3,8 @@ import './index.css';
 import Laboratory, { type LastSessionRecord } from './components/Laboratory';
 import GravitationalLensing from './components/GravitationalLensing';
 import QuantumWaveLab from './components/QuantumWaveLab';
+import BellInequalityLab from './components/BellInequalityLab';
+import SpecialRelativityLab from './components/SpecialRelativityLab';
 import type { ExperimentId } from './types/experiments';
 
 const LAST_SESSION_KEY = 'entangle:last-session';
@@ -13,7 +15,12 @@ interface RouteState {
 }
 
 function isExperimentId(value: unknown): value is ExperimentId {
-  return value === 'kerr-lensing' || value === 'quantum-wave';
+  return (
+    value === 'kerr-lensing' ||
+    value === 'quantum-wave' ||
+    value === 'bell-chsh' ||
+    value === 'special-relativity'
+  );
 }
 
 function readLastSession(): LastSessionRecord | null {
@@ -58,6 +65,12 @@ function parseRouteFromUrl(): RouteState {
   if (rawExp === 'quantum-wave' || rawExp === 'double-slit') {
     return { exp: 'quantum-wave', preset };
   }
+  if (rawExp === 'bell-chsh' || rawExp === 'bells-inequality') {
+    return { exp: 'bell-chsh', preset };
+  }
+  if (rawExp === 'special-relativity' || rawExp === 'time-dilation') {
+    return { exp: 'special-relativity', preset };
+  }
   return { exp: null, preset: null };
 }
 
@@ -96,6 +109,10 @@ function App() {
       document.title = 'Relativistic Spacetime — Entangle';
     } else if (route.exp === 'quantum-wave') {
       document.title = 'Quantum Wave Lab — Entangle';
+    } else if (route.exp === 'bell-chsh') {
+      document.title = "Bell's Inequality & CHSH — Entangle";
+    } else if (route.exp === 'special-relativity') {
+      document.title = 'Special Relativity — Entangle';
     } else {
       document.title = 'Entangle — Interactive Relativity & Quantum Sandbox';
     }
@@ -136,6 +153,28 @@ function App() {
     return (
       <main className="h-dvh w-screen overflow-hidden bg-black text-white">
         <QuantumWaveLab
+          onBack={() => navigate(null)}
+          initialPreset={route.preset}
+        />
+      </main>
+    );
+  }
+
+  if (route.exp === 'bell-chsh') {
+    return (
+      <main className="h-dvh w-screen overflow-hidden bg-black text-white">
+        <BellInequalityLab
+          onBack={() => navigate(null)}
+          initialPreset={route.preset}
+        />
+      </main>
+    );
+  }
+
+  if (route.exp === 'special-relativity') {
+    return (
+      <main className="h-dvh w-screen overflow-hidden bg-black text-white">
+        <SpecialRelativityLab
           onBack={() => navigate(null)}
           initialPreset={route.preset}
         />

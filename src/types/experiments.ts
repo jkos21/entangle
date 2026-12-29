@@ -1,4 +1,60 @@
-export type ExperimentId = 'kerr-lensing' | 'quantum-wave';
+export type ExperimentId =
+  | 'kerr-lensing'
+  | 'quantum-wave'
+  | 'bell-chsh'
+  | 'special-relativity';
+
+export interface BellTelemetryData {
+  e00: number;
+  e01: number;
+  e10: number;
+  e11: number;
+  sSigned: number;
+  sAbs: number;
+  pSameAB: number;
+  pOppAB: number;
+  wernerThreshold: number;
+  violates: boolean;
+}
+
+export interface BellEmpiricalStats {
+  e0Hat: number;
+  e1Hat: number;
+  e2Hat: number;
+  e3Hat: number;
+  sSignedHat: number;
+  sAbsHat: number;
+  sigmaS: number;
+  totalTrials: number;
+  aliceUpFrac: number;
+  bobUpFrac: number;
+}
+
+export interface SrTelemetryData {
+  beta: number;
+  gamma: number;
+  rapidity: number;
+  contractedLength: number;
+  coordTransit: number;
+  properTransit: number;
+  dopplerForward: number;
+  dopplerRear: number;
+  dopplerTransverse: number;
+  headlightHalfAngleDeg: number;
+  survivalClassical: number;
+  survivalRelativistic: number;
+}
+
+export interface TwinMissionState {
+  earthTime: number;
+  shipTime: number;
+  shipPos: number;
+  instBeta: number;
+  instGamma: number;
+  earthSim: number;
+  totalEarth: number;
+  totalShip: number;
+}
 
 export type MathAccent = 'cyan' | 'purple' | 'amber' | 'emerald' | 'rose';
 
