@@ -4,6 +4,7 @@ import type { ExperimentId } from '../types/experiments';
 
 export interface InstrumentPreviewProps {
   experimentId: ExperimentId;
+  instrumentTitle: string;
   onLaunch: () => void;
 }
 
@@ -450,6 +451,7 @@ function drawQuantumSchematic(
 
 const InstrumentPreview: React.FC<InstrumentPreviewProps> = ({
   experimentId,
+  instrumentTitle,
   onLaunch,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -528,7 +530,7 @@ const InstrumentPreview: React.FC<InstrumentPreviewProps> = ({
   return (
     <div
       ref={containerRef}
-      className="group relative w-full h-[240px] sm:h-[280px] xl:h-full xl:min-h-[300px] rounded-2xl overflow-hidden border border-white/12 bg-[#04060c] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+      className="group relative w-full h-44 sm:h-52 lg:h-auto lg:flex-1 lg:min-h-[180px] rounded-xl overflow-hidden border border-white/12 bg-[#04060c] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
     >
       <canvas
         ref={canvasRef}
@@ -537,7 +539,7 @@ const InstrumentPreview: React.FC<InstrumentPreviewProps> = ({
         className="absolute inset-0 block w-full h-full"
       />
 
-      <div className="pointer-events-none absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+      <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2">
         <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-black/65 border border-white/10 font-mono text-[10px] tracking-wide text-neutral-300 backdrop-blur-sm">
           {meta.hudTag}
         </span>
@@ -546,15 +548,22 @@ const InstrumentPreview: React.FC<InstrumentPreviewProps> = ({
         >
           {meta.badgeText}
         </span>
+        <span
+          className={`sm:hidden inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md border font-mono text-[10px] backdrop-blur-sm ${meta.accentClass}`}
+        >
+          Tap to open
+          <ArrowUpRight className="w-3 h-3" aria-hidden="true" />
+        </span>
       </div>
 
       <button
         type="button"
         onClick={onLaunch}
+        aria-label={`Open ${instrumentTitle} interactive canvas`}
         className="absolute inset-0 flex items-center justify-center bg-black/0 hover:bg-black/35 focus-visible:bg-black/40 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-cyan-400"
       >
         <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-black/75 border border-white/20 text-xs font-semibold text-white opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity backdrop-blur-md">
-          Launch Interactive Canvas
+          Open Interactive Canvas
           <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
         </span>
       </button>

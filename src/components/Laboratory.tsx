@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   ArrowRight,
   Atom,
@@ -6,7 +6,6 @@ import {
   Clock3,
   Orbit,
   Play,
-  Sparkles,
   X,
 } from 'lucide-react';
 import InstrumentPreview from './InstrumentPreview';
@@ -27,30 +26,21 @@ interface PresetTile {
   id: string;
   label: string;
   params: string;
-  summary: string;
-}
-
-interface TelemetrySpec {
-  label: string;
-  value: string;
 }
 
 interface ExperimentSpec {
   id: ExperimentId;
   moduleCode: string;
   shortTitle: string;
-  title: string;
   solverLabel: string;
-  kernelTag: string;
   description: string;
-  accentBar: string;
   accentText: string;
   accentBorder: string;
-  accentBadge: string;
   accentIconBg: string;
+  accentRecent: string;
   launchButton: string;
   icon: React.ReactNode;
-  specs: TelemetrySpec[];
+  specPills: string[];
   presets: PresetTile[];
 }
 
@@ -59,49 +49,42 @@ const EXPERIMENTS: ExperimentSpec[] = [
     id: 'kerr-lensing',
     moduleCode: 'MOD-01 · GR',
     shortTitle: 'Relativistic Spacetime',
-    title: 'Relativistic Spacetime & Compact Objects',
     solverLabel: 'Kerr RK4 + BPT Metric',
-    kernelTag: 'General Relativity · Boyer–Lindquist RK4',
     description:
-      'Trace curved null geodesics around a spinning Kerr black hole or magnetized millisecond pulsar. Inspect exact Bardeen–Press–Teukolsky ISCO radii, relativistic Doppler beaming (I ∝ g⁴), and live equatorial photon trajectories.',
-    accentBar: 'aria-selected:before:bg-cyan-400',
+      'Trace curved null geodesics around a spinning Kerr black hole or magnetized millisecond pulsar with live BPT radii and Doppler beaming.',
     accentText: 'text-cyan-300',
     accentBorder: 'hover:border-cyan-400/50 focus-visible:outline-cyan-400',
-    accentBadge: 'text-cyan-200 bg-cyan-950/60 border-cyan-500/30',
     accentIconBg: 'bg-cyan-500/10 ring-cyan-400/25',
+    accentRecent: 'border-cyan-400/45 bg-cyan-500/10',
     launchButton:
       'bg-cyan-400 text-slate-950 hover:bg-cyan-300 focus-visible:outline-cyan-300',
     icon: <Orbit className="w-5 h-5 text-cyan-300" aria-hidden="true" />,
-    specs: [
-      { label: 'Metric', value: 'Boyer–Lindquist Kerr' },
-      { label: 'Spin Domain', value: 'a* ∈ [0.00, 0.99]' },
-      { label: 'Observables', value: 'r₊, r_ISCO±, b_crit±, g⁴' },
-      { label: 'Compact Modes', value: 'Black Hole · Pulsar' },
+    specPills: [
+      'Boyer–Lindquist Kerr',
+      'a* ∈ [0, 0.99]',
+      'r₊ · r_ISCO± · g⁴',
+      'Black Hole · Pulsar',
     ],
     presets: [
       {
         id: 'eht',
         label: 'EHT / Gargantua',
-        params: 'a* = 0.94 · M = 100 M☉ · i = 82°',
-        summary: 'Asymmetric photon ring & Doppler-boosted prograde disk',
+        params: 'a* = 0.94 · 100 M☉ · i = 82°',
       },
       {
         id: 'einstein-ring',
         label: 'Einstein Ring',
-        params: 'a* = 0.00 · M = 180 M☉ · i = 89°',
-        summary: 'Pure Schwarzschild gravitational starfield lensing',
+        params: 'a* = 0.00 · 180 M☉ · i = 89°',
       },
       {
         id: 'quasar',
         label: 'Quasar Jets',
-        params: 'a* = 0.99 · M = 450 M☉ · i = 71°',
-        summary: 'Near-extremal spin with relativistic polar jets',
+        params: 'a* = 0.99 · 450 M☉ · i = 71°',
       },
       {
         id: 'pulsar',
         label: 'Millisecond Pulsar',
         params: '300 Hz · 1.40 M☉ · 500× Slow-Mo',
-        summary: 'Time-slowed (2 ms/s) view of lensed dipole beams & z_g=0.31 crust',
       },
     ],
   },
@@ -109,49 +92,42 @@ const EXPERIMENTS: ExperimentSpec[] = [
     id: 'quantum-wave',
     moduleCode: 'MOD-02 · QM',
     shortTitle: 'Quantum Wave Lab',
-    title: 'Quantum Wave-Packet, Double-Slit & Tunneling',
     solverLabel: '2D TDSE Symplectic FDTD',
-    kernelTag: 'Quantum Mechanics · Visscher Leapfrog',
     description:
-      'Evolve a live 2D Schrödinger wave packet through single slits, double slits, or finite tunneling barriers. Sweep which-path coupling η continuously from 0 to 1 while quantized detector hits accumulate fringes.',
-    accentBar: 'aria-selected:before:bg-purple-400',
+      'Evolve a live 2D Schrödinger wave packet through slits or tunneling barriers. Sweep which-path coupling η continuously and watch single-quanta hits build fringes.',
     accentText: 'text-purple-300',
     accentBorder: 'hover:border-purple-400/50 focus-visible:outline-purple-400',
-    accentBadge: 'text-purple-200 bg-purple-950/60 border-purple-500/30',
     accentIconBg: 'bg-purple-500/10 ring-purple-400/25',
+    accentRecent: 'border-purple-400/45 bg-purple-500/10',
     launchButton:
       'bg-purple-400 text-slate-950 hover:bg-purple-300 focus-visible:outline-purple-300',
     icon: <Atom className="w-5 h-5 text-purple-300" aria-hidden="true" />,
-    specs: [
-      { label: 'Grid', value: '224 × 160 Symplectic FDTD' },
-      { label: 'Duality Law', value: 'V² + D² = 1 (η ∈ [0, 1])' },
-      { label: 'Potentials', value: '1-Slit · 2-Slit · Barrier' },
-      { label: 'Detector', value: 'Born |ψ|² Inverse-CDF' },
+    specPills: [
+      '224×160 Symplectic FDTD',
+      'V² + D² = 1 (η ∈ [0, 1])',
+      '1-Slit · 2-Slit · Barrier',
+      'Born |ψ|² Hits',
     ],
     presets: [
       {
         id: 'youngs',
         label: "Young's Interference",
         params: 'η = 0.00 · V = 1.00 · 40 hits/s',
-        summary: 'Coherent two-slit wavefield & single-quanta fringes',
       },
       {
         id: 'decoherence',
         label: 'Partial Decoherence',
         params: 'η = 0.60 · V = 0.80 · Phase view',
-        summary: 'Continuous density-matrix fringe visibility decay',
       },
       {
         id: 'which-path',
         label: 'Which-Path Collapse',
         params: 'η = 1.00 · V = 0.00 · 40 hits/s',
-        summary: 'Path measurement collapsing interference fringes',
       },
       {
         id: 'tunneling',
         label: 'Sub-Barrier Tunneling',
         params: 'V₀/E = 1.25 · L = 8 dx · WKB',
-        summary: 'Evanescent barrier penetration & transmitted packet',
       },
     ],
   },
@@ -207,23 +183,11 @@ const Laboratory: React.FC<LaboratoryProps> = ({
   onSelectExperiment,
   lastSession = null,
 }) => {
-  const initialIndex = useMemo(() => {
-    if (!lastSession) return 0;
-    const idx = EXPERIMENTS.findIndex((item) => item.id === lastSession.exp);
-    return idx >= 0 ? idx : 0;
-  }, [lastSession]);
-
-  const [selectedIndex, setSelectedIndex] = useState<number>(initialIndex);
   const [engineStatus, setEngineStatus] = useState<EngineStatus>('warming');
 
   const idPrefix = useId();
   const roadmapTitleId = `${idPrefix}-roadmap-title`;
-  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const tablistRef = useRef<HTMLDivElement | null>(null);
   const roadmapDialogRef = useRef<HTMLDialogElement | null>(null);
-
-  const selected = EXPERIMENTS[selectedIndex] ?? EXPERIMENTS[0];
-  const selectedTabId = `${idPrefix}-tab-${selected.id}`;
 
   // Warm the Rust/WASM kernel in the background while the launcher is idle.
   useEffect(() => {
@@ -274,32 +238,7 @@ const Laboratory: React.FC<LaboratoryProps> = ({
     };
   }, []);
 
-  const selectAndFocusTab = useCallback((nextIndex: number) => {
-    const bounded = (nextIndex + EXPERIMENTS.length) % EXPERIMENTS.length;
-    setSelectedIndex(bounded);
-    tabRefs.current[bounded]?.focus();
-  }, []);
-
-  const handleTabKeyDown = useCallback(
-    (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
-        event.preventDefault();
-        selectAndFocusTab(index + 1);
-      } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
-        event.preventDefault();
-        selectAndFocusTab(index - 1);
-      } else if (event.key === 'Home') {
-        event.preventDefault();
-        selectAndFocusTab(0);
-      } else if (event.key === 'End') {
-        event.preventDefault();
-        selectAndFocusTab(EXPERIMENTS.length - 1);
-      }
-    },
-    [selectAndFocusTab],
-  );
-
-  // Global workbench shortcuts
+  // Global direct-launch keyboard shortcuts (1 / 2 for instruments, R to resume)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -309,12 +248,11 @@ const Laboratory: React.FC<LaboratoryProps> = ({
 
       const key = event.key;
 
-      if (key >= '1' && key <= '4') {
-        const presetIndex = Number(key) - 1;
-        const preset = selected.presets[presetIndex];
-        if (preset) {
+      if (key === '1' || key === '2') {
+        const exp = EXPERIMENTS[Number(key) - 1];
+        if (exp) {
           event.preventDefault();
-          onSelectExperiment(selected.id, preset.id);
+          onSelectExperiment(exp.id);
         }
         return;
       }
@@ -322,40 +260,12 @@ const Laboratory: React.FC<LaboratoryProps> = ({
       if ((key === 'r' || key === 'R') && lastSession) {
         event.preventDefault();
         onSelectExperiment(lastSession.exp, lastSession.preset ?? undefined);
-        return;
-      }
-
-      if (key === 'Enter') {
-        const active = document.activeElement;
-        const isInteractive =
-          active instanceof HTMLElement &&
-          (active.tagName === 'BUTTON' ||
-            active.tagName === 'A' ||
-            active.tagName === 'SUMMARY' ||
-            active.tagName === 'INPUT');
-        if (!isInteractive) {
-          event.preventDefault();
-          onSelectExperiment(selected.id);
-        }
-        return;
-      }
-
-      if (key === 'ArrowDown' || key === 'ArrowUp') {
-        const insideTablist =
-          tablistRef.current !== null &&
-          document.activeElement !== null &&
-          tablistRef.current.contains(document.activeElement);
-        if (!insideTablist) {
-          event.preventDefault();
-          const delta = key === 'ArrowDown' ? 1 : -1;
-          setSelectedIndex((prev) => (prev + delta + EXPERIMENTS.length) % EXPERIMENTS.length);
-        }
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lastSession, onSelectExperiment, selected]);
+  }, [lastSession, onSelectExperiment]);
 
   const openRoadmap = useCallback(() => {
     const dialog = roadmapDialogRef.current;
@@ -389,7 +299,7 @@ const Laboratory: React.FC<LaboratoryProps> = ({
                   ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
                   : engineStatus === 'error'
                     ? 'bg-rose-400'
-                    : 'bg-cyan-400 animate-pulse'
+                    : 'bg-cyan-400 motion-safe:animate-pulse'
               }`}
               aria-hidden="true"
             />
@@ -432,220 +342,137 @@ const Laboratory: React.FC<LaboratoryProps> = ({
         </div>
       </header>
 
-      {/* Split Workbench Body */}
-      <main className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[300px_1fr] xl:grid-cols-[336px_1fr]">
-        {/* Left Rail: Instrument Selector */}
-        <aside className="border-b lg:border-b-0 lg:border-r border-white/10 bg-[#070a12]/90 flex flex-col justify-between p-3 sm:p-4 gap-4">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-[11px] font-mono uppercase tracking-wider text-neutral-400">
-                Instruments
-              </span>
-              <span className="inline-flex items-center gap-1 text-[10px] font-mono text-neutral-400">
-                <Sparkles className="w-3 h-3 text-cyan-400/80" aria-hidden="true" />
-                {EXPERIMENTS.length} active
-              </span>
-            </div>
+      {/* Direct-Launch Dual-Instrument Workspace */}
+      <main className="flex-1 min-h-0 p-3 sm:p-4 lg:p-5 grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4 lg:gap-5 lg:overflow-hidden bg-[radial-gradient(ellipse_at_top_left,rgba(34,211,238,0.06),transparent_50%),radial-gradient(ellipse_at_bottom_right,rgba(168,85,247,0.06),transparent_50%)]">
+        {EXPERIMENTS.map((exp, idx) => {
+          const headingId = `${idPrefix}-exp-${exp.id}`;
+          const isRecentExperiment = lastSession?.exp === exp.id && !lastSession.preset;
 
-            <div
-              ref={tablistRef}
-              role="tablist"
-              aria-orientation="vertical"
-              aria-label="Physics instruments"
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2"
+          return (
+            <section
+              key={exp.id}
+              aria-labelledby={headingId}
+              className="min-h-0 rounded-2xl bg-[#080c16]/90 border border-white/10 p-3.5 sm:p-4 lg:p-5 flex flex-col justify-between gap-3 shadow-[0_12px_40px_rgba(0,0,0,0.45)]"
             >
-              {EXPERIMENTS.map((exp, idx) => {
-                const isSelected = idx === selectedIndex;
-                const tabId = `${idPrefix}-tab-${exp.id}`;
-                return (
-                  <button
-                    key={exp.id}
-                    ref={(el) => {
-                      tabRefs.current[idx] = el;
-                    }}
-                    type="button"
-                    role="tab"
-                    id={tabId}
-                    aria-selected={isSelected}
-                    tabIndex={isSelected ? 0 : -1}
-                    onClick={() => setSelectedIndex(idx)}
-                    onDoubleClick={() => onSelectExperiment(exp.id)}
-                    onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                    className={`relative w-full text-left rounded-xl p-3 border transition-colors cursor-pointer before:content-[''] before:absolute before:inset-y-2.5 before:left-0 before:w-[3px] before:rounded-full before:bg-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 ${exp.accentBar} ${
-                      isSelected
-                        ? 'bg-white/[0.08] border-white/20 text-white'
-                        : 'bg-white/[0.02] border-white/8 text-neutral-300 hover:bg-white/[0.05] hover:border-white/15'
-                    }`}
-                  >
-                    <div className="flex items-start gap-3 pl-1">
-                      <div
-                        className={`p-2 rounded-lg ring-1 shrink-0 ${exp.accentIconBg}`}
-                      >
-                        {exp.icon}
-                      </div>
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-mono tracking-wide text-neutral-400">
-                            {exp.moduleCode}
-                          </span>
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/45 border border-white/10 text-neutral-300">
-                            {exp.presets.length} presets
-                          </span>
-                        </div>
-                        <div className="text-sm font-semibold text-white truncate">
-                          {exp.shortTitle}
-                        </div>
-                        <div className="text-[11px] font-mono text-neutral-400 truncate">
-                          {exp.solverLabel}
-                        </div>
-                      </div>
+              {/* Self-contained Instrument Header + Primary Open Button */}
+              <div className="flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <div className={`p-2 rounded-xl ring-1 shrink-0 ${exp.accentIconBg}`}>
+                    {exp.icon}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-[10px] font-mono text-neutral-400">
+                      <span className="truncate">{exp.moduleCode}</span>
+                      <span className="hidden sm:inline text-white/20" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="hidden sm:inline truncate">{exp.solverLabel}</span>
+                      {isRecentExperiment && (
+                        <span className="px-1.5 py-0.2 rounded bg-emerald-500/15 border border-emerald-400/30 text-emerald-200">
+                          Recent
+                        </span>
+                      )}
                     </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Desktop Keyboard Shortcut Legend */}
-          <div className="hidden lg:block rounded-xl bg-black/35 border border-white/8 p-3 space-y-2">
-            <div className="text-[10px] font-mono uppercase tracking-wider text-neutral-400">
-              Shortcuts
-            </div>
-            <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] text-neutral-300">
-              <div className="flex items-center gap-1.5">
-                <kbd className="px-1.5 py-0.5 rounded bg-white/8 border border-white/12 font-mono text-[10px] text-white">
-                  ↑/↓
-                </kbd>
-                <span>Select</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <kbd className="px-1.5 py-0.5 rounded bg-white/8 border border-white/12 font-mono text-[10px] text-white">
-                  ↵
-                </kbd>
-                <span>Open</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <kbd className="px-1.5 py-0.5 rounded bg-white/8 border border-white/12 font-mono text-[10px] text-white">
-                  1–4
-                </kbd>
-                <span>Scenario</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <kbd className="px-1.5 py-0.5 rounded bg-white/8 border border-white/12 font-mono text-[10px] text-white">
-                  R
-                </kbd>
-                <span>Resume</span>
-              </div>
-            </div>
-          </div>
-        </aside>
-
-        {/* Right Inspector Stage */}
-        <div
-          role="tabpanel"
-          aria-labelledby={selectedTabId}
-          className="min-h-0 lg:overflow-y-auto p-4 sm:p-5 lg:p-6 flex flex-col gap-5 bg-[radial-gradient(ellipse_at_top_right,rgba(34,211,238,0.06),transparent_55%),radial-gradient(ellipse_at_bottom_left,rgba(129,140,248,0.06),transparent_50%)]"
-        >
-          {/* Upper Inspector Row: Schematic Preview + Telemetry & Launch */}
-          <div className="grid grid-cols-1 xl:grid-cols-[1.18fr_1fr] gap-5 items-stretch xl:flex-1 xl:min-h-[340px]">
-            <InstrumentPreview
-              experimentId={selected.id}
-              onLaunch={() => onSelectExperiment(selected.id)}
-            />
-
-            <section className="flex flex-col justify-between gap-4 rounded-2xl bg-white/[0.03] border border-white/10 p-4 sm:p-5">
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`inline-flex items-center px-2 py-0.5 rounded-md border font-mono text-[10px] font-medium ${selected.accentBadge}`}
-                  >
-                    {selected.moduleCode}
-                  </span>
-                  <span className="text-[11px] font-mono text-neutral-400">
-                    {selected.kernelTag}
-                  </span>
+                    <h2
+                      id={headingId}
+                      className="text-base sm:text-lg font-bold tracking-tight text-white truncate"
+                    >
+                      {exp.shortTitle}
+                    </h2>
+                  </div>
                 </div>
 
-                <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-                  {selected.title}
-                </h2>
-
-                <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
-                  {selected.description}
-                </p>
-
-                {/* 2×2 Monospace Telemetry Spec Grid */}
-                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                  {selected.specs.map((spec) => (
-                    <div
-                      key={spec.label}
-                      className="rounded-xl bg-black/40 border border-white/8 px-3 py-2"
-                    >
-                      <dt className="text-[10px] font-mono uppercase tracking-wider text-neutral-400">
-                        {spec.label}
-                      </dt>
-                      <dd className="text-xs font-mono text-neutral-100 mt-0.5">
-                        {spec.value}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
+                <button
+                  type="button"
+                  onClick={() => onSelectExperiment(exp.id)}
+                  aria-label={`Open ${exp.shortTitle}`}
+                  className={`min-h-10 px-3.5 rounded-xl font-semibold text-xs sm:text-sm inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${exp.launchButton}`}
+                >
+                  <span>Open</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  <kbd className="hidden lg:inline-block ml-0.5 px-1.5 py-0.2 rounded bg-black/15 border border-black/20 font-mono text-[10px] font-medium">
+                    {idx + 1}
+                  </kbd>
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => onSelectExperiment(selected.id)}
-                className={`w-full min-h-11 px-4 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${selected.launchButton}`}
-              >
-                <span>Open {selected.shortTitle}</span>
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                <kbd className="hidden sm:inline-block ml-1 px-1.5 py-0.5 rounded bg-black/15 border border-black/20 font-mono text-[10px] font-medium">
-                  Enter
-                </kbd>
-              </button>
-            </section>
-          </div>
+              {/* Clickable Live 2D Schematic Preview */}
+              <InstrumentPreview
+                experimentId={exp.id}
+                instrumentTitle={exp.shortTitle}
+                onLaunch={() => onSelectExperiment(exp.id)}
+              />
 
-          {/* Lower Scenario Launchpad */}
-          <section className="shrink-0 space-y-2.5" aria-label="Quick-launch scenarios">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-mono uppercase tracking-wider text-neutral-300">
-                Quick-Launch Scenarios
-              </h3>
-              <span className="text-[11px] font-mono text-neutral-400">
-                Click a regime or press 1–4
-              </span>
-            </div>
+              {/* Compact Summary & Telemetry Pill Strip */}
+              <div className="shrink-0 space-y-2">
+                <p className="text-xs text-neutral-300 leading-relaxed line-clamp-2">
+                  {exp.description}
+                </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-              {selected.presets.map((preset, idx) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onSelectExperiment(selected.id, preset.id)}
-                  className={`group text-left rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/10 p-3.5 flex flex-col justify-between gap-2.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${selected.accentBorder}`}
+                <ul
+                  className="flex flex-wrap gap-1.5"
+                  aria-label={`${exp.shortTitle} specifications`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-semibold text-white group-hover:text-cyan-100 transition-colors">
-                      {preset.label}
-                    </span>
-                    <kbd className="shrink-0 inline-flex items-center justify-center w-5 h-5 rounded bg-black/55 border border-white/15 font-mono text-[10px] text-neutral-300 group-hover:text-white">
-                      {idx + 1}
-                    </kbd>
-                  </div>
+                  {exp.specPills.map((pill) => (
+                    <li
+                      key={pill}
+                      className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-black/45 border border-white/8 text-neutral-300"
+                    >
+                      {pill}
+                    </li>
+                  ))}
+                </ul>
+              </div>
 
-                  <div className={`font-mono text-[11px] ${selected.accentText}`}>
-                    {preset.params}
-                  </div>
+              {/* Direct-Launch 2×2 Scenario Grid */}
+              <div className="shrink-0 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider text-neutral-400">
+                  <span>Quick-Launch Scenarios</span>
+                  <span>1-tap preset</span>
+                </div>
 
-                  <p className="text-[11px] text-neutral-400 leading-snug">
-                    {preset.summary}
-                  </p>
-                </button>
-              ))}
-            </div>
-          </section>
-        </div>
+                <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2">
+                  {exp.presets.map((preset) => {
+                    const isLastPreset =
+                      lastSession?.exp === exp.id && lastSession?.preset === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => onSelectExperiment(exp.id, preset.id)}
+                        className={`group min-h-12 px-3 py-2 rounded-xl border text-left flex flex-col justify-center gap-0.5 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                          isLastPreset
+                            ? `${exp.accentRecent} hover:bg-white/[0.08]`
+                            : 'bg-white/[0.03] hover:bg-white/[0.07] border-white/10'
+                        } ${exp.accentBorder}`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-xs sm:text-[13px] font-semibold text-white truncate">
+                            {preset.label}
+                          </span>
+                          <span className="flex items-center gap-1 shrink-0">
+                            {isLastPreset && (
+                              <span className="text-[9px] font-mono uppercase px-1 rounded bg-black/45 border border-white/15 text-emerald-200">
+                                Last
+                              </span>
+                            )}
+                            <ArrowRight
+                              className="w-3.5 h-3.5 text-neutral-400 opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all"
+                              aria-hidden="true"
+                            />
+                          </span>
+                        </div>
+                        <div className={`font-mono text-[10px] sm:text-[11px] truncate ${exp.accentText}`}>
+                          {preset.params}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+          );
+        })}
       </main>
 
       {/* Native <dialog> Modal for Upcoming Modules & Engine Metadata */}

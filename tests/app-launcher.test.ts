@@ -61,11 +61,11 @@ test('App.tsx delegates / directly to the Instrument Workbench shell', () => {
   assert.match(appSrc, /entangle:last-session/);
 });
 
-test('Laboratory.tsx uses accessible tablist/tabpanel and native <dialog>', () => {
+test('Laboratory.tsx renders direct-launch instrument sections without 2-step tablist indirection and uses native <dialog>', () => {
   const labSrc = fs.readFileSync(path.join(ROOT, 'src', 'components', 'Laboratory.tsx'), 'utf8');
-  assert.match(labSrc, /role="tablist"/);
-  assert.match(labSrc, /role="tab"/);
-  assert.match(labSrc, /role="tabpanel"/);
+  assert.doesNotMatch(labSrc, /role="tablist"/);
+  assert.doesNotMatch(labSrc, /role="tabpanel"/);
+  assert.match(labSrc, /<InstrumentPreview\b/);
   assert.match(labSrc, /<dialog\b/);
   assert.doesNotMatch(labSrc, /<dialog[^>]*role="dialog"/);
   assert.doesNotMatch(labSrc, /<dialog[^>]*aria-modal/);
