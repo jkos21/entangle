@@ -6,6 +6,7 @@ import QuantumWaveLab from './components/QuantumWaveLab';
 import BellInequalityLab from './components/BellInequalityLab';
 import SpecialRelativityLab from './components/SpecialRelativityLab';
 import type { ExperimentId } from './types/experiments';
+import { pingFeature } from './utils/featurePing';
 
 const LAST_SESSION_KEY = 'entangle:last-session';
 
@@ -105,6 +106,12 @@ function App() {
   }, [route.exp, route.preset]);
 
   useEffect(() => {
+    if (route.exp) {
+      pingFeature(route.exp);
+    }
+  }, [route.exp]);
+
+  useEffect(() => {
     if (route.exp === 'kerr-lensing') {
       document.title = 'Relativistic Spacetime — Entangle';
     } else if (route.exp === 'quantum-wave') {
@@ -130,6 +137,7 @@ function App() {
       const record: LastSessionRecord = { exp, preset: preset ?? null };
       writeLastSession(record);
       setLastSession(record);
+      pingFeature(exp);
     } else {
       url.searchParams.delete('exp');
       url.searchParams.delete('preset');

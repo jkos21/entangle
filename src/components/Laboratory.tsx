@@ -553,6 +553,18 @@ const Laboratory: React.FC<LaboratoryProps> = ({
         })}
       </main>
 
+      <footer className="px-3 sm:px-5 py-2 border-t border-white/10 bg-[#080c16]/80 text-[11px] font-mono text-neutral-400 flex flex-wrap items-center justify-between gap-2">
+        <span>100% client-side · Rust/WebAssembly + WebGL2 · Zero cookies</span>
+        <a
+          href="https://kosterman.com/privacy.html"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-neutral-300 hover:text-cyan-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-cyan-400"
+        >
+          Privacy
+        </a>
+      </footer>
+
       {/* Native <dialog> Modal for Upcoming Modules & Engine Metadata */}
       <dialog
         ref={roadmapDialogRef}
