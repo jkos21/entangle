@@ -1,6 +1,6 @@
 # Harvested WGSL Kerr Black Hole & Pulsar Raymarching Reference
 
-Harvested from retired `jkos21/black-hole-simulator` (`src/shaders/blackhole.wgsl` and `src/main.ts`) on 2026-12-23 prior to repository archival, for integration into `entangle`'s Kerr Gravitational Lensing sandbox (`EXPERIMENT_UPGRADES_SPEC.md`).
+Harvested from an earlier retired WGSL prototype (`src/shaders/blackhole.wgsl` and `src/main.ts`) on 2026-12-23 prior to repository archival, for integration into `entangle`'s Kerr Gravitational Lensing sandbox (`EXPERIMENT_UPGRADES_SPEC.md`).
 
 ## Contents
 

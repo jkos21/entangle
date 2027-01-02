@@ -70,6 +70,8 @@ npm run preview
 
 > **Domain Expertise & Verification Note:** I am not an expert in either mathematics or physics, and the relativistic and quantum formulas, RK4/Visscher numerical solvers, and Monte Carlo/kinematic algorithms shown in **Reveal Math** or used in the simulation kernel have not been independently verified by domain experts. Treat these simulations and equations as interactive educational explorations rather than authoritative scientific or engineering references, provided without warranty of any kind.
 
+See [Architecture & Engineering Notes](https://kosterman.com/architecture.html) for the portfolio-wide cloud, security, and agentic engineering blueprint.
+
 ## Security & Cross-Origin Isolation
 
 Production builds include zero inline scripts, zero external CDN dependencies (fonts and WebAssembly modules are self-hosted), and strict Content Security Policy + COOP/COEP isolation headers (`script-src 'self' 'wasm-unsafe-eval'`).
