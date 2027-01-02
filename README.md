@@ -60,6 +60,16 @@ npm run verify
 npm run preview
 ```
 
+## Agentic Development & Verification Note
+
+**Entangle** is built through **human-directed agentic software engineering**:
+
+- **Planner/Executor Orchestration:** Frontier planning models pair with fast execution agents under human product direction, interactive review, and repository-level specs ([`AGENTS.md`](./AGENTS.md) and [`ROADMAP.md`](./ROADMAP.md)).
+- **Spec- & Contract-First Isolation:** Rust/WebAssembly FFI memory layouts, single-compile WebGL2 (`#version 300 es`) uniform contracts, and cross-origin isolation rules are locked upfront so parallel tracks can land safely across isolated Git worktrees without cross-module drift.
+- **Automated Verification & Hygiene Gates:** Every change is gated by `npm run verify` (`cargo test`, `wasm-pack build`, `tsc -b`, `oxlint`, Vite production build, and Node WASM/CSP/physics hygiene tests), headless browser verification, and strict zero-cookie / static-CSP / secret-scanning checks.
+
+> **Domain Expertise & Verification Note:** I am not an expert in either mathematics or physics, and the relativistic and quantum formulas, RK4/Visscher numerical solvers, and Monte Carlo/kinematic algorithms shown in **Reveal Math** or used in the simulation kernel have not been independently verified by domain experts. Treat these simulations and equations as interactive educational explorations rather than authoritative scientific or engineering references, provided without warranty of any kind.
+
 ## Security & Cross-Origin Isolation
 
 Production builds include zero inline scripts, zero external CDN dependencies (fonts and WebAssembly modules are self-hosted), and strict Content Security Policy + COOP/COEP isolation headers (`script-src 'self' 'wasm-unsafe-eval'`).
